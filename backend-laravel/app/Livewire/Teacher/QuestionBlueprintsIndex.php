@@ -1,0 +1,106 @@
+<?php
+
+namespace App\Livewire\Teacher;
+
+use App\Models\QuestionAssignment;
+use App\Models\QuestionBlueprint;
+use Illuminate\Validation\Rule;
+use Livewire\Attributes\Layout;
+use Livewire\Component;
+
+#[Layout('layouts.panel')]
+class QuestionBlueprintsIndex extends Component
+{
+    public QuestionAssignment $assignment;
+
+    public string $question_type = 'pg';
+    public string $target_count = '5';
+    public string $weight_score = '20';
+    public string $scoring_mode = 'partial';
+
+    public const TYPE_LABELS = [
+        'pg' => 'Pilihan Ganda',
+        'pg_kompleks' => 'Pilihan Ganda Kompleks',
+        'benar_salah' => 'Benar Salah',
+        'menjodohkan' => 'Menjodohkan',
+        'essay' => 'Essay',
+    ];
+
+    public function mount(QuestionAssignment $assignment): void
+    {
+        if ((int) $assignment->teacher_id !== (int) auth()->id()) {
+            abort(403, 'Anda tidak memiliki akses ke penugasan soal ini.');
+        }
+
+        $this->assignment = $assignment->load(['examPeriod', 'subject', 'schoolClass', 'questionBank']);
+    }
+
+    public function addBlueprint(): void
+    {
+        $this->validate([
+            'question_type' => ['required', Rule::in(array_keys(self::TYPE_LABELS))],
+            'target_count' => ['required', 'integer', 'min:1', 'max:200'],
+            'weight_score' => ['required', 'numeric', 'min:1', 'max:100'],
+            'scoring_mode' => ['required', Rule::in(['exact', 'partial'])],
+        ], [
+            'target_count.min' => 'Jumlah soal minimal 1.',
+            'weight_score.min' => 'Bobot nilai minimal 1.',
+            'weight_score.max' => 'Bobot nilai maksimal 100.',
+        ]);
+
+        $currentTotalWeight = (float) QuestionBlueprint::query()
+            ->where('assignment_id', $this->assignment->id)
+            ->sum('weight_score');
+
+        $newWeight = (float) $this->weight_score;
+
+        if (($currentTotalWeight + $newWeight) > 100.0001) {
+            $remaining = max(0, 100 - $currentTotalWeight);
+            $this->addError('weight_score', "Total bobot seluruh blueprint tidak boleh melebihi 100 (sisa bobot tersedia: {$remaining}).");
+
+            return;
+        }
+
+        QuestionBlueprint::query()->create([
+            'assignment_id' => $this->assignment->id,
+            'question_type' => $this->question_type,
+            'target_count' => (int) $this->target_count,
+            'weight_score' => $newWeight,
+            'scoring_mode' => $this->scoring_mode,
+        ]);
+
+        session()->flash('success', 'Blueprint jenis soal berhasil ditambahkan.');
+        $this->target_count = '2';
+        $this->weight_score = (string) min(20, max(1, (int) (100 - ($currentTotalWeight + $newWeight))));
+    }
+
+    public function deleteBlueprint(int $id): void
+    {
+        QuestionBlueprint::query()
+            ->where('assignment_id', $this->assignment->id)
+            ->findOrFail($id)
+            ->delete();
+
+        session()->flash('success', 'Blueprint berhasil dihapus.');
+    }
+
+    public function render()
+    {
+        $blueprints = QuestionBlueprint::query()
+            ->where('assignment_id', $this->assignment->id)
+            ->withCount('questions')
+            ->withSum('questions', 'points')
+            ->get();
+
+        $totalWeight = (float) $blueprints->sum('weight_score');
+
+        return view('livewire.teacher.question-blueprints-index', [
+            'blueprints' => $blueprints,
+            'totalWeight' => $totalWeight,
+            'typeLabels' => self::TYPE_LABELS,
+        ])->layoutData([
+            'title' => 'Blueprint Soal — ' . ($this->assignment->subject?->name ?? ''),
+            'breadcrumb' => 'Buat Soal / Blueprint',
+        ]);
+    }
+}

@@ -1,0 +1,41 @@
+# Secrets & Environment
+.env
+backend-laravel/.env
+backend-laravel/.env.*
+!backend-laravel/.env.example
+
+# Dependencies & Build Artifacts
+backend-laravel/vendor/
+backend-laravel/node_modules/
+backend-laravel/public/build/
+backend-laravel/public/hot
+backend-laravel/public/storage
+backend-laravel/storage/logs/*.log
+backend-laravel/storage/framework/cache/data/*
+backend-laravel/storage/framework/sessions/*
+backend-laravel/storage/framework/views/*
+backend-laravel/storage/app/private/livewire-tmp/
+backend-laravel/bootstrap/cache/*.php
+
+# Flutter Build & Tooling
+mobile-flutter/build/
+mobile-flutter/.dart_tool/
+mobile-flutter/.flutter-plugins
+mobile-flutter/.flutter-plugins-dependencies
+mobile-flutter/.packages
+mobile-flutter/android/.gradle/
+mobile-flutter/android/local.properties
+mobile-flutter/windows/flutter/ephemeral/
+mobile-flutter/linux/flutter/ephemeral/
+mobile-flutter/macos/Flutter/ephemeral/
+
+# Local Test Recordings & Archives
+test-recordings/
+*.tar.gz
+*.zip
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
