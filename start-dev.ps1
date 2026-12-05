@@ -1,17 +1,21 @@
 ﻿# ==============================================================================
-# CBT Sekolah - Windows Localhost Development Launcher
-# Simpan di: D:\Projects\cbt-sekolah\start-dev.ps1
-# Cara jalankan: Klik kanan -> Run with PowerShell, atau ketik: .\start-dev.ps1
+# CBT Sekolah - Windows Localhost Launcher
+# Mendukung Laragon, XAMPP, maupun instalasi standalone Windows 11 (winget)
+# Cara jalankan: Klik 2x START_CBT.bat atau jalankan .\start-dev.ps1
 # ==============================================================================
+
+param(
+    [int]$Port = 8000,
+    [switch]$DevAssets
+)
 
 $ErrorActionPreference = "SilentlyContinue"
 $RootDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $BackendDir = Join-Path $RootDir "backend-laravel"
-$Port = 8000
 
 Clear-Host
 Write-Host "=====================================================" -ForegroundColor Cyan
-Write-Host "       CBT SEKOLAH - WINDOWS DEV LAUNCHER            " -ForegroundColor Cyan
+Write-Host "       CBT SEKOLAH - WINDOWS LOCAL LAUNCHER          " -ForegroundColor Cyan
 Write-Host "=====================================================" -ForegroundColor Cyan
 Write-Host ""
 
@@ -23,17 +27,32 @@ if (-not (Test-Path (Join-Path $BackendDir "artisan"))) {
     exit 1
 }
 
-# 2. Cek apakah MySQL (Port 3306) sudah berjalan
+# 2. Pastikan MySQL / MariaDB (Port 3306) aktif (auto-start service jika tersedia)
 $mysqlCheck = Test-NetConnection -ComputerName 127.0.0.1 -Port 3306 -InformationLevel Quiet
+if (-not $mysqlCheck) {
+    $dbSvc = Get-Service | Where-Object { $_.Name -match "^(MariaDB|MySQL)" } | Select-Object -First 1
+    if ($dbSvc) {
+        Write-Host "[INFO] Menyalakan service database ($($dbSvc.Name))..." -ForegroundColor Yellow
+        Start-Service -Name $dbSvc.Name
+        Start-Sleep -Seconds 3
+        $mysqlCheck = Test-NetConnection -ComputerName 127.0.0.1 -Port 3306 -InformationLevel Quiet
+    } elseif (Test-Path "C:\xampp\mysql\bin\mysqld.exe") {
+        Write-Host "[INFO] Menyalakan MariaDB XAMPP..." -ForegroundColor Yellow
+        Start-Process "C:\xampp\mysql\bin\mysqld.exe" -ArgumentList '--defaults-file="C:\xampp\mysql\bin\my.ini"', "--standalone" -WindowStyle Minimized
+        Start-Sleep -Seconds 3
+        $mysqlCheck = Test-NetConnection -ComputerName 127.0.0.1 -Port 3306 -InformationLevel Quiet
+    }
+}
+
 if ($mysqlCheck) {
-    Write-Host "[OK] MySQL terdeteksi aktif di port 3306." -ForegroundColor Green
+    Write-Host "[OK] MariaDB / MySQL aktif di port 3306." -ForegroundColor Green
 } else {
-    Write-Host "[PERINGATAN] MySQL (port 3306) belum aktif!" -ForegroundColor Yellow
-    Write-Host "Silakan tekan 'Start All' di Laragon / nyalakan service MySQL terlebih dahulu." -ForegroundColor Yellow
+    Write-Host "[PERINGATAN] MariaDB / MySQL (port 3306) belum aktif!" -ForegroundColor Yellow
+    Write-Host "Silakan nyalakan MariaDB Service / Laragon / XAMPP terlebih dahulu." -ForegroundColor Yellow
     Write-Host ""
 }
 
-# 3. Deteksi IPv4 LAN/Wi-Fi Aktif (mengabaikan Loopback, APIPA, dan adapter virtual)
+# 3. Deteksi IPv4 LAN/Wi-Fi Aktif
 $lanIPs = Get-NetIPAddress -AddressFamily IPv4 | Where-Object {
     $_.IPAddress -notlike "127.*" -and
     $_.IPAddress -notlike "169.254.*" -and
@@ -43,33 +62,72 @@ $lanIPs = Get-NetIPAddress -AddressFamily IPv4 | Where-Object {
 
 $PrimaryIP = if ($lanIPs) { ($lanIPs | Select-Object -First 1) } else { "127.0.0.1" }
 
-# 4. Deteksi otomatis PHP 8.3+ (Laragon) agar Laravel 13 tidak bentrok dengan PHP 8.2 XAMPP
-$PhpBinDir = Get-ChildItem "C:\laragon\bin\php" -Directory -ErrorAction SilentlyContinue |
-    Where-Object { $_.Name -match "php-8\.[3-9]" } |
-    Sort-Object Name -Descending |
-    Select-Object -First 1 -ExpandProperty FullName
+# 4. Deteksi otomatis PHP 8.3+ (Laragon -> WinGet -> Program Files -> PATH)
+function Resolve-Php83Dir {
+    $dirs = @()
 
+    if (Test-Path "C:\laragon\bin\php") {
+        $dirs += Get-ChildItem "C:\laragon\bin\php" -Directory |
+            Where-Object { $_.Name -match "php-8\.[3-9]" } |
+            Sort-Object Name -Descending |
+            Select-Object -ExpandProperty FullName
+    }
+
+    $wingetRoot = Join-Path $env:LOCALAPPDATA "Microsoft\WinGet\Packages"
+    if (Test-Path $wingetRoot) {
+        $dirs += Get-ChildItem $wingetRoot -Directory -Filter "PHP.PHP.8.*" |
+            Sort-Object Name -Descending |
+            ForEach-Object {
+                $exe = Get-ChildItem $_.FullName -Recurse -Filter "php.exe" | Select-Object -First 1
+                if ($exe) { $exe.DirectoryName }
+            }
+    }
+
+    foreach ($p in @("C:\Program Files\PHP", "C:\php", "C:\tools\php")) {
+        if (Test-Path $p) {
+            $exe = Get-ChildItem $p -Recurse -Filter "php.exe" | Select-Object -First 1
+            if ($exe) { $dirs += $exe.DirectoryName }
+        }
+    }
+
+    foreach ($d in ($dirs | Where-Object { $_ } | Select-Object -Unique)) {
+        $exe = Join-Path $d "php.exe"
+        if (Test-Path $exe) {
+            $ver = (& $exe -r "echo PHP_VERSION_ID;" 2>$null)
+            if ([int]$ver -ge 80300) { return $d }
+        }
+    }
+    return $null
+}
+
+$PhpBinDir = Resolve-Php83Dir
 $PathPrefix = if ($PhpBinDir) { "`$env:PATH = '$PhpBinDir;' + `$env:PATH; " } else { "" }
 
-# 5. Jalankan 3 Service di Jendela PowerShell Terpisah
-Write-Host "[1/3] Menjalankan Laravel Server (0.0.0.0:$Port)..." -ForegroundColor Cyan
-Start-Process powershell -ArgumentList "-NoExit", "-Command", "${PathPrefix}cd '$BackendDir'; `$Host.UI.RawUI.WindowTitle='CBT - Laravel Server ($Port)'; php artisan serve --host=0.0.0.0 --port=$Port"
+# 5. Jalankan Service Laravel (+ Vite dev opsional jika -DevAssets atau build belum ada)
+$hasBuiltAssets = Test-Path (Join-Path $BackendDir "public\build\manifest.json")
+$runViteDev = $DevAssets -or (-not $hasBuiltAssets)
 
-Write-Host "[2/3] Menjalankan Vite Dev Server (Tailwind & Assets)..." -ForegroundColor Cyan
-Start-Process powershell -ArgumentList "-NoExit", "-Command", "cd '$BackendDir'; `$Host.UI.RawUI.WindowTitle='CBT - Vite Assets'; npm run dev -- --host"
+Write-Host "[1] Menjalankan Laravel Server (0.0.0.0:$Port)..." -ForegroundColor Cyan
+Start-Process powershell -ArgumentList "-NoExit", "-Command", "${PathPrefix}Set-Location '$BackendDir'; `$Host.UI.RawUI.WindowTitle='CBT - Laravel Server ($Port)'; php artisan serve --host=0.0.0.0 --port=$Port"
 
-Write-Host "[3/3] Menjalankan Laravel Scheduler (Auto-Submit Expired)..." -ForegroundColor Cyan
-Start-Process powershell -ArgumentList "-NoExit", "-Command", "${PathPrefix}cd '$BackendDir'; `$Host.UI.RawUI.WindowTitle='CBT - Scheduler'; php artisan schedule:work"
+Write-Host "[2] Menjalankan Laravel Scheduler (Auto-Submit Expired)..." -ForegroundColor Cyan
+Start-Process powershell -ArgumentList "-NoExit", "-Command", "${PathPrefix}Set-Location '$BackendDir'; `$Host.UI.RawUI.WindowTitle='CBT - Scheduler'; php artisan schedule:work"
 
-# 5. Tampilkan Ringkasan Alamat Akses
+if ($runViteDev) {
+    Write-Host "[3] Menjalankan Vite Dev Server (Tailwind & Assets)..." -ForegroundColor Cyan
+    Start-Process powershell -ArgumentList "-NoExit", "-Command", "Set-Location '$BackendDir'; `$Host.UI.RawUI.WindowTitle='CBT - Vite Assets'; npm run dev -- --host"
+}
+
+# 6. Tampilkan Ringkasan Alamat Akses
 Write-Host ""
 Write-Host "=====================================================" -ForegroundColor Green
 Write-Host " SEMUA SERVICE BERHASIL DIJALANKAN!                  " -ForegroundColor Green
 Write-Host "=====================================================" -ForegroundColor Green
 Write-Host ""
 Write-Host "Akses Web (Browser Laptop):" -ForegroundColor White
-Write-Host "  -> http://127.0.0.1:$Port" -ForegroundColor Yellow
-Write-Host "  -> Docs API: http://127.0.0.1:$Port/docs/api" -ForegroundColor Gray
+Write-Host "  -> Login Panel  : http://127.0.0.1:$Port/login" -ForegroundColor Yellow
+Write-Host "  -> Portal Murid : http://127.0.0.1:$Port/ujian/masuk" -ForegroundColor Yellow
+Write-Host "  -> Docs API     : http://127.0.0.1:$Port/docs/api" -ForegroundColor Gray
 Write-Host ""
 Write-Host "Konfigurasi Server di Flutter Mobile:" -ForegroundColor White
 Write-Host "  -> Android Emulator : http://10.0.2.2:$Port" -ForegroundColor Yellow
@@ -80,10 +138,5 @@ if ($lanIPs.Count -gt 1) {
 }
 
 Write-Host ""
-Write-Host "Tips: Jika HP fisik belum bisa ping ke http://${PrimaryIP}:$Port," -ForegroundColor DarkGray
-Write-Host "pastikan HP dan Laptop berada di satu Wi-Fi yang sama serta port $Port" -ForegroundColor DarkGray
-Write-Host "sudah dibuka di Windows Firewall (profil Private)." -ForegroundColor DarkGray
-Write-Host ""
-Write-Host "Catatan Uji Beban (>15 HP serentak): Gunakan Nginx/Apache Laragon," -ForegroundColor DarkYellow
-Write-Host "karena 'php artisan serve' di Windows bersifat single-threaded." -ForegroundColor DarkYellow
+Write-Host "Tips: Pastikan HP & Laptop di satu Wi-Fi yang sama untuk akses LAN." -ForegroundColor DarkGray
 Write-Host ""

@@ -34,6 +34,29 @@ Route::get('/', function () {
     return redirect()->route('login');
 });
 
+// Fallback penyajian file dari storage/app/public untuk shared hosting tanpa symlink (mis. InfinityFree)
+Route::get('/storage/{path}', function (string $path) {
+    $publicRoot = realpath(storage_path('app/public'));
+    if ($publicRoot === false) {
+        abort(404);
+    }
+
+    $normalizedPath = ltrim(str_replace('\\', '/', $path), '/');
+    $fullPath = realpath($publicRoot . DIRECTORY_SEPARATOR . $normalizedPath);
+
+    if (
+        $fullPath === false
+        || ! is_file($fullPath)
+        || ! str_starts_with($fullPath, $publicRoot . DIRECTORY_SEPARATOR)
+    ) {
+        abort(404);
+    }
+
+    return response()->file($fullPath, [
+        'Cache-Control' => 'public, max-age=31536000',
+    ]);
+})->where('path', '.*')->name('storage.fallback');
+
 // Autentikasi
 Route::middleware('guest')->group(function (): void {
     Route::get('/login', [LoginController::class, 'showLoginForm'])->name('login');

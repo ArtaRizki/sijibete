@@ -31,6 +31,7 @@ mobile-flutter/macos/Flutter/ephemeral/
 
 # Local Test Recordings & Archives
 test-recordings/
+deploy-infinityfree/
 *.tar.gz
 *.zip
 

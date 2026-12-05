@@ -19,8 +19,8 @@
     @endif
 
     {{-- Form Tambah Blueprint --}}
-    <div class="bg-white rounded-2xl p-6 shadow-sm border border-slate-100">
-        <div class="flex items-center justify-between mb-4">
+    <div class="bg-white rounded-2xl p-6 shadow-sm border border-slate-100 space-y-4">
+        <div class="flex items-center justify-between">
             <h2 class="text-base font-bold text-slate-800">Tambah Jenis Soal (Blueprint)</h2>
             <span class="text-xs font-semibold {{ $totalWeight >= 100 ? 'text-emerald-600' : 'text-[#1976D2]' }}">
                 Sisa Bobot: {{ max(0, 100 - $totalWeight) }} poin
@@ -30,7 +30,7 @@
         <form wire:submit="addBlueprint" class="grid grid-cols-1 md:grid-cols-5 gap-4 items-start">
             <div>
                 <label class="block text-xs font-semibold text-slate-700 mb-1">Jenis Soal *</label>
-                <select wire:model="question_type" data-testid="select-bp-type" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm">
+                <select wire:model.live="question_type" data-testid="select-bp-type" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm">
                     @foreach ($typeLabels as $key => $label)
                         <option value="{{ $key }}">{{ $label }}</option>
                     @endforeach
@@ -50,11 +50,17 @@
             </div>
 
             <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1">Mode Skoring *</label>
-                <select wire:model="scoring_mode" data-testid="select-bp-scoring" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm">
-                    <option value="partial">Partial (Parsial)</option>
-                    <option value="exact">Exact (Harus Persis)</option>
-                </select>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Cara Penilaian *</label>
+                @if ($supportsScoringChoice)
+                    <select wire:model.live="scoring_mode" data-testid="select-bp-scoring" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm">
+                        <option value="partial">Nilai Sebagian (Parsial)</option>
+                        <option value="exact">Harus Benar Semua</option>
+                    </select>
+                @else
+                    <div class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600 font-medium">
+                        {{ \App\Livewire\Teacher\QuestionBlueprintsIndex::scoringModeLabel($question_type, $scoring_mode) }}
+                    </div>
+                @endif
             </div>
 
             <div class="pt-5">
@@ -64,6 +70,19 @@
                 </button>
             </div>
         </form>
+
+        {{-- Keterangan Singkat Cara Penilaian --}}
+        <div class="rounded-xl bg-blue-50/70 border border-blue-100 px-3.5 py-2.5 text-xs text-slate-700">
+            @if ($question_type === 'essay')
+                <strong>Koreksi Manual Guru:</strong> Jawaban uraian murid dibaca dan diberi skor secara manual oleh guru di menu <em>Koreksi Essay</em>.
+            @elseif (in_array($question_type, ['pg', 'benar_salah'], true))
+                <strong>Otomatis (Benar / Salah):</strong> Murid mendapat poin penuh jika memilih jawaban benar, dan 0 jika salah.
+            @elseif ($scoring_mode === 'exact')
+                <strong>Harus Benar Semua:</strong> Murid hanya mendapat poin penuh jika seluruh pilihan/pasangan 100% tepat; salah atau kurang satu saja bernilai 0.
+            @else
+                <strong>Nilai Sebagian (Parsial):</strong> Murid tetap mendapat poin proporsional sesuai jumlah jawaban/pasangan yang benar (pada PG Kompleks, pilihan salah mengurangi skor agar tidak asal mencentang semua).
+            @endif
+        </div>
     </div>
 
     {{-- Tabel Blueprint --}}
@@ -76,7 +95,7 @@
                 <thead class="bg-slate-50 text-xs uppercase text-slate-500 font-semibold">
                     <tr>
                         <th class="px-5 py-3.5">Jenis Soal</th>
-                        <th class="px-5 py-3.5 text-center">Mode Skoring</th>
+                        <th class="px-5 py-3.5 text-center">Cara Penilaian</th>
                         <th class="px-5 py-3.5 text-center">Jumlah Soal</th>
                         <th class="px-5 py-3.5 text-center">Soal Dibuat</th>
                         <th class="px-5 py-3.5 text-center">Nilai (Terpakai / Bobot)</th>
@@ -87,7 +106,11 @@
                     @forelse ($blueprints as $bp)
                         <tr class="hover:bg-slate-50/60" data-testid="blueprint-row-{{ $bp->question_type }}">
                             <td class="px-5 py-3.5 font-bold text-[#0F295C]">{{ $typeLabels[$bp->question_type] ?? $bp->question_type }}</td>
-                            <td class="px-5 py-3.5 text-center text-xs uppercase font-semibold text-slate-600">{{ $bp->scoring_mode }}</td>
+                            <td class="px-5 py-3.5 text-center">
+                                <span class="inline-flex rounded-full bg-slate-100 text-slate-700 px-2.5 py-0.5 text-xs font-semibold">
+                                    {{ \App\Livewire\Teacher\QuestionBlueprintsIndex::scoringModeLabel($bp->question_type, (string) $bp->scoring_mode) }}
+                                </span>
+                            </td>
                             <td class="px-5 py-3.5 text-center font-semibold">{{ $bp->target_count }}</td>
                             <td class="px-5 py-3.5 text-center">
                                 <span class="inline-flex rounded-full {{ $bp->questions_count >= $bp->target_count ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700' }} px-2.5 py-0.5 text-xs font-bold">

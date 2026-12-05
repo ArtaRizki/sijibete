@@ -26,6 +26,31 @@ class QuestionBlueprintsIndex extends Component
         'essay' => 'Essay',
     ];
 
+    public static function supportsScoringModeChoice(string $questionType): bool
+    {
+        return in_array($questionType, ['pg_kompleks', 'menjodohkan'], true);
+    }
+
+    public static function scoringModeLabel(string $questionType, string $scoringMode): string
+    {
+        if ($questionType === 'essay') {
+            return 'Koreksi Manual Guru';
+        }
+
+        if (in_array($questionType, ['pg', 'benar_salah'], true)) {
+            return 'Otomatis (Benar / Salah)';
+        }
+
+        return $scoringMode === 'exact'
+            ? 'Harus Benar Semua'
+            : 'Nilai Sebagian (Parsial)';
+    }
+
+    public function updatedQuestionType(string $value): void
+    {
+        $this->scoring_mode = in_array($value, ['pg', 'benar_salah'], true) ? 'exact' : 'partial';
+    }
+
     public function mount(QuestionAssignment $assignment): void
     {
         if ((int) $assignment->teacher_id !== (int) auth()->id()) {
@@ -98,6 +123,7 @@ class QuestionBlueprintsIndex extends Component
             'blueprints' => $blueprints,
             'totalWeight' => $totalWeight,
             'typeLabels' => self::TYPE_LABELS,
+            'supportsScoringChoice' => self::supportsScoringModeChoice($this->question_type),
         ])->layoutData([
             'title' => 'Blueprint Soal — ' . ($this->assignment->subject?->name ?? ''),
             'breadcrumb' => 'Buat Soal / Blueprint',

@@ -34,7 +34,7 @@
                 <div class="space-y-3 text-sm">
                     <div class="rounded-xl bg-slate-50 p-3.5 border border-slate-200/70">
                         <p class="text-[11px] font-bold uppercase text-slate-400 mb-1">Pertanyaan Essay (Maks. {{ number_format((float) $answer->question?->points, 1) }} Poin)</p>
-                        <div class="text-slate-800">{!! $answer->question?->question_text !!}</div>
+                        <div class="text-slate-800 cbt-rich-content">{!! $answer->question?->question_text !!}</div>
                     </div>
 
                     <div class="rounded-xl bg-emerald-50/70 p-3.5 border border-emerald-200/70">

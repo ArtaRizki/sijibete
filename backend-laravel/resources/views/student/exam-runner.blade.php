@@ -61,8 +61,8 @@
                 </div>
 
                 <div class="p-6 space-y-6">
-                    {{-- Teks Soal (KaTeX + Gambar) --}}
-                    <div id="question-text-container" class="text-base text-slate-800 leading-relaxed prose prose-sm max-w-none" data-testid="question-text"></div>
+                    {{-- Teks Soal (Rich Text + Rumus + Gambar) --}}
+                    <div id="question-text-container" class="text-base text-slate-800 leading-relaxed prose prose-sm max-w-none cbt-rich-content" data-testid="question-text"></div>
 
                     {{-- Area Jawaban Dinamis (5 Tipe Soal) --}}
                     <div id="answer-area" class="space-y-3" data-testid="answer-area"></div>

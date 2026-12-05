@@ -54,10 +54,10 @@ class QuestionEditor extends Component
 
         $this->assignment = $assignment->load(['subject', 'schoolClass', 'questionBank', 'examPeriod']);
         $this->blueprint = $blueprint;
-        $this->resetEditorForm();
+        $this->resetEditorForm(false);
     }
 
-    public function resetEditorForm(): void
+    public function resetEditorForm(bool $syncClient = true): void
     {
         $this->resetValidation();
         $this->editingQuestionId = null;
@@ -101,6 +101,10 @@ class QuestionEditor extends Component
         } else {
             $this->options = [];
             $this->essayRubric = '';
+        }
+
+        if ($syncClient) {
+            $this->dispatch('question-editor-sync', html: $this->question_text);
         }
     }
 
@@ -161,9 +165,17 @@ class QuestionEditor extends Component
             'question_image' => ['nullable', 'image', 'max:8192'],
             'optionImages.*' => ['nullable', 'image', 'max:8192'],
         ], [
-            'question_text.required' => 'Teks soal wajib diisi.',
+            'question_text.required' => 'Pertanyaan soal wajib diisi.',
+            'question_text.min' => 'Pertanyaan soal minimal 3 karakter.',
             'points.required' => 'Poin soal wajib diisi.',
         ]);
+
+        $plainQuestion = trim(html_entity_decode(strip_tags($this->question_text, '<img>'), ENT_QUOTES, 'UTF-8'));
+        if ($plainQuestion === '') {
+            $this->addError('question_text', 'Pertanyaan soal wajib diisi.');
+
+            return;
+        }
 
         // Validasi total poin tidak melebihi bobot blueprint
         $usedPoints = (float) Question::query()
@@ -332,6 +344,8 @@ class QuestionEditor extends Component
         } elseif ($q->question_type === 'essay') {
             $this->essayRubric = (string) ($q->answer_key_json['rubric'] ?? '');
         }
+
+        $this->dispatch('question-editor-sync', html: $this->question_text);
     }
 
     public function deleteQuestion(int $id): void
@@ -358,6 +372,7 @@ class QuestionEditor extends Component
             'questions' => $questions,
             'usedPoints' => $usedPoints,
             'typeLabel' => QuestionBlueprintsIndex::TYPE_LABELS[$this->blueprint->question_type] ?? $this->blueprint->question_type,
+            'scoringLabel' => QuestionBlueprintsIndex::scoringModeLabel($this->blueprint->question_type, (string) $this->blueprint->scoring_mode),
         ])->layoutData([
             'title' => 'Editor Butir Soal',
             'breadcrumb' => 'Buat Soal / Blueprint / Editor',

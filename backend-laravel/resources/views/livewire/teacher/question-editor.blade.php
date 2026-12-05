@@ -2,7 +2,7 @@
     <div class="cbt-hero-gradient rounded-2xl p-6 text-white shadow-md flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
             <span class="inline-flex rounded-full bg-white/15 px-3 py-0.5 text-xs font-semibold">
-                {{ $typeLabel }} &bull; Mode {{ strtoupper($blueprint->scoring_mode) }}
+                {{ $typeLabel }} &bull; {{ $scoringLabel }}
             </span>
             <h1 class="text-xl sm:text-2xl font-bold mt-2">Editor Butir Soal: {{ $assignment->subject?->name }} ({{ $assignment->schoolClass?->full_name }})</h1>
             <p class="text-sm text-blue-100 mt-1">
@@ -28,27 +28,115 @@
     @endif
 
     {{-- Form Editor Soal --}}
-    <div class="bg-white rounded-2xl p-6 shadow-sm border border-slate-100 space-y-5">
-        <div class="flex items-center justify-between">
+    <div class="bg-white rounded-2xl p-6 shadow-sm border border-slate-100 space-y-5" x-data="window.cbtQuestionEditor($wire)">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
             <h2 class="text-base font-bold text-slate-800">{{ $editingQuestionId ? 'Edit Butir Soal' : 'Tambah Butir Soal Baru' }}</h2>
-            <span class="text-xs text-slate-500">Mendukung rumus LaTeX: gunakan <code>$...$</code> atau <code>$$...$$</code></span>
+            <span class="text-xs text-slate-500">Gunakan tombol format di atas kotak untuk menebalkan teks, simbol, atau rumus matematika.</span>
         </div>
 
-        <form wire:submit="saveQuestion" class="space-y-5">
+        <form wire:submit="saveQuestion" @submit.capture="syncToWire()" class="space-y-5">
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
                 <div class="lg:col-span-9">
-                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">Teks Soal (HTML / LaTeX) *</label>
-                    <textarea wire:model.live.debounce.400ms="question_text" rows="4" data-testid="input-question-text"
-                              placeholder="Tulis pertanyaan... Contoh: Hitung nilai dari $\frac{1}{2}mv^2$ jika $m=4$ dan $v=3$."
-                              class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#1976D2] outline-none"></textarea>
-                    @error('question_text') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
+                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">Pertanyaan / Teks Soal *</label>
 
-                    @if (trim($question_text) !== '')
-                        <div class="mt-2 rounded-xl bg-slate-50 border border-slate-200 p-3 text-sm" data-testid="live-katex-preview">
-                            <p class="text-[11px] font-bold uppercase text-slate-400 mb-1">Live Preview KaTeX</p>
-                            <div class="prose prose-sm max-w-none">{!! $question_text !!}</div>
+                    {{-- WYSIWYG Editor + Toolbar Ramah Guru --}}
+                    <div wire:ignore class="rounded-xl border border-slate-200 bg-white focus-within:border-[#1976D2] focus-within:ring-2 focus-within:ring-blue-100 transition overflow-visible">
+                        {{-- Toolbar --}}
+                        <div class="flex flex-wrap items-center gap-1 px-2.5 py-2 border-b border-slate-200 bg-slate-50/90 rounded-t-xl">
+                            {{-- Format Teks --}}
+                            <div class="flex items-center gap-0.5">
+                                <button type="button" @mousedown.prevent="exec('bold')" title="Tebal (Ctrl+B)"
+                                        :class="activeFormats.bold ? 'bg-[#1976D2] text-white' : 'text-slate-700 hover:bg-slate-200/70'"
+                                        class="w-8 h-8 rounded-lg text-xs font-extrabold transition cursor-pointer">B</button>
+                                <button type="button" @mousedown.prevent="exec('italic')" title="Miring (Ctrl+I)"
+                                        :class="activeFormats.italic ? 'bg-[#1976D2] text-white' : 'text-slate-700 hover:bg-slate-200/70'"
+                                        class="w-8 h-8 rounded-lg text-xs italic font-serif font-bold transition cursor-pointer">I</button>
+                                <button type="button" @mousedown.prevent="exec('underline')" title="Garis Bawah (Ctrl+U)"
+                                        :class="activeFormats.underline ? 'bg-[#1976D2] text-white' : 'text-slate-700 hover:bg-slate-200/70'"
+                                        class="w-8 h-8 rounded-lg text-xs underline font-semibold transition cursor-pointer">U</button>
+                            </div>
+
+                            <span class="h-5 w-px bg-slate-200 mx-1"></span>
+
+                            {{-- Pangkat & Indeks --}}
+                            <div class="flex items-center gap-0.5">
+                                <button type="button" @mousedown.prevent="exec('superscript')" title="Pangkat Atas (contoh: cm², m³)"
+                                        :class="activeFormats.superscript ? 'bg-[#1976D2] text-white' : 'text-slate-700 hover:bg-slate-200/70'"
+                                        class="px-2 h-8 rounded-lg text-xs font-semibold transition cursor-pointer">x<sup>2</sup></button>
+                                <button type="button" @mousedown.prevent="exec('subscript')" title="Indeks Bawah (contoh: H₂O, CO₂)"
+                                        :class="activeFormats.subscript ? 'bg-[#1976D2] text-white' : 'text-slate-700 hover:bg-slate-200/70'"
+                                        class="px-2 h-8 rounded-lg text-xs font-semibold transition cursor-pointer">H<sub>2</sub></button>
+                            </div>
+
+                            <span class="h-5 w-px bg-slate-200 mx-1"></span>
+
+                            {{-- Daftar --}}
+                            <div class="flex items-center gap-0.5">
+                                <button type="button" @mousedown.prevent="exec('insertUnorderedList')" title="Daftar Poin"
+                                        :class="activeFormats.ul ? 'bg-[#1976D2] text-white' : 'text-slate-700 hover:bg-slate-200/70'"
+                                        class="px-2.5 h-8 rounded-lg text-xs font-semibold transition cursor-pointer">&bull; Daftar</button>
+                                <button type="button" @mousedown.prevent="exec('insertOrderedList')" title="Daftar Bernomor"
+                                        :class="activeFormats.ol ? 'bg-[#1976D2] text-white' : 'text-slate-700 hover:bg-slate-200/70'"
+                                        class="px-2.5 h-8 rounded-lg text-xs font-semibold transition cursor-pointer">1. Nomor</button>
+                            </div>
+
+                            <span class="h-5 w-px bg-slate-200 mx-1"></span>
+
+                            {{-- Simbol Cepat Popover --}}
+                            <div class="relative" @click.outside="showSymbols = false">
+                                <button type="button" @mousedown.prevent="saveSelection(); showSymbols = !showSymbols"
+                                        :class="showSymbols ? 'bg-slate-200 text-slate-900' : 'text-slate-700 hover:bg-slate-200/70'"
+                                        class="inline-flex items-center gap-1 px-2.5 h-8 rounded-lg text-xs font-semibold transition cursor-pointer">
+                                    <span>&Omega;</span>
+                                    <span>Simbol</span>
+                                </button>
+
+                                <div x-show="showSymbols" x-cloak
+                                     class="absolute left-0 top-10 z-30 w-72 sm:w-80 rounded-xl bg-white border border-slate-200 shadow-xl p-3 space-y-2.5">
+                                    <template x-for="group in symbolGroups" :key="group.label">
+                                        <div>
+                                            <p class="text-[11px] font-bold text-slate-400 uppercase mb-1" x-text="group.label"></p>
+                                            <div class="flex flex-wrap gap-1">
+                                                <template x-for="sym in group.items" :key="sym">
+                                                    <button type="button" @mousedown.prevent="insertSymbol(sym)"
+                                                            class="w-8 h-8 rounded-lg border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-[#1976D2] hover:text-[#0F295C] text-sm font-semibold transition cursor-pointer"
+                                                            x-text="sym"></button>
+                                                </template>
+                                            </div>
+                                        </div>
+                                    </template>
+                                </div>
+                            </div>
+
+                            {{-- Tombol Sisipkan Rumus Visual --}}
+                            <button type="button" @mousedown.prevent="openMathModalForQuestion()" data-testid="btn-insert-math"
+                                    class="ml-auto inline-flex items-center gap-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 border border-blue-200 text-[#0F295C] px-3 h-8 text-xs font-bold transition cursor-pointer">
+                                <span class="text-sm leading-none">&sum;</span>
+                                <span>Sisipkan Rumus</span>
+                            </button>
                         </div>
-                    @endif
+
+                        {{-- Sinkronisasi Livewire (deferred, tanpa lag saat mengetik) --}}
+                        <textarea x-ref="wireInput" wire:model="question_text" class="hidden" aria-hidden="true" tabindex="-1"></textarea>
+
+                        {{-- Area Ketik Visual (WYSIWYG) --}}
+                        <div x-ref="editor"
+                             contenteditable="true"
+                             data-testid="input-question-text"
+                             data-placeholder="Tulis pertanyaan soal di sini... Bisa langsung tempel dari Word, atau klik tombol 'Sisipkan Rumus' di atas untuk pecahan, akar, dan pangkat."
+                             @input="syncToWire(); updateActiveFormats()"
+                             @blur="saveSelection(); syncToWire()"
+                             @keyup="saveSelection(); updateActiveFormats()"
+                             @mouseup="saveSelection(); updateActiveFormats()"
+                             @click="handleEditorClick($event)"
+                             @paste="handlePaste($event)"
+                             class="cbt-wysiwyg-editor cbt-rich-content px-3.5 py-3 text-sm text-slate-800 rounded-b-xl"></div>
+                    </div>
+
+                    <p class="text-[11px] text-slate-400 mt-1.5">
+                        Tips: Anda bisa menyalin teks langsung dari Microsoft Word. Klik blok rumus berwarna biru di dalam kotak kapan saja untuk mengubah angkanya.
+                    </p>
+                    @error('question_text') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
                 </div>
 
                 <div class="lg:col-span-3 space-y-3">
@@ -60,9 +148,10 @@
                     </div>
 
                     <div>
-                        <label class="block text-xs font-semibold text-slate-700 mb-1.5">Gambar Soal (Auto-Kompres WebP)</label>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1.5">Gambar Soal (Opsional)</label>
                         <input type="file" wire:model="question_image" accept="image/*" data-testid="input-question-image"
                                class="w-full rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs">
+                        <p class="text-[11px] text-slate-400 mt-1">Ukuran otomatis diperkecil agar cepat dibuka saat ujian.</p>
                         @error('question_image') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
                     </div>
                 </div>
@@ -93,15 +182,29 @@
                                     @endif
                                     <span class="font-bold text-sm text-[#0F295C]">Opsi {{ $opt['id'] }}</span>
                                 </div>
-                                <div class="md:col-span-6">
-                                    <input type="text" wire:model="options.{{ $idx }}.text" data-testid="input-opt-{{ $opt['id'] }}"
-                                           placeholder="Teks opsi {{ $opt['id'] }} (mendukung $LaTeX$)"
-                                           class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm">
+                                <div class="md:col-span-6 space-y-1">
+                                    <div class="flex items-center gap-1.5">
+                                        <input type="text" wire:model="options.{{ $idx }}.text" data-testid="input-opt-{{ $opt['id'] }}"
+                                               placeholder="Tulis teks pilihan {{ $opt['id'] }}..."
+                                               class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm">
+                                        <button type="button"
+                                                @click="openMathModalForField('options.{{ $idx }}.text')"
+                                                title="Sisipkan Rumus ke Opsi {{ $opt['id'] }}"
+                                                class="shrink-0 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 text-[#0F295C] px-2.5 py-2 text-xs font-bold cursor-pointer">
+                                            &sum;
+                                        </button>
+                                    </div>
+                                    @if (str_contains((string) ($opt['text'] ?? ''), '$'))
+                                        <div class="text-xs text-slate-700 bg-white border border-blue-100 rounded-lg px-2.5 py-1">
+                                            <span class="text-[10px] font-bold text-slate-400 mr-1">Tampilan:</span>
+                                            <span>{!! e($opt['text']) !!}</span>
+                                        </div>
+                                    @endif
                                 </div>
                                 <div class="md:col-span-3">
                                     <input type="file" wire:model="optionImages.{{ $idx }}" accept="image/*" class="w-full text-xs">
                                     @if (! empty($opt['image_url']))
-                                        <p class="text-[11px] text-emerald-600 truncate mt-0.5">Gambar: {{ $opt['image_url'] }}</p>
+                                        <p class="text-[11px] text-emerald-600 truncate mt-0.5">Gambar terlampir</p>
                                     @endif
                                 </div>
                                 <div class="md:col-span-1 text-right">
@@ -125,26 +228,40 @@
 
                     <div class="space-y-2.5">
                         @foreach ($leftItems as $idx => $left)
-                            <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-center rounded-xl border border-slate-200 p-3 bg-slate-50/50">
-                                <div class="md:col-span-4">
+                            <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-start rounded-xl border border-slate-200 p-3 bg-slate-50/50">
+                                <div class="md:col-span-4 space-y-1">
                                     <label class="text-[11px] font-bold text-slate-500">Kiri ({{ $left['id'] }})</label>
-                                    <input type="text" wire:model="leftItems.{{ $idx }}.text" data-testid="input-left-{{ $left['id'] }}"
-                                           placeholder="Pernyataan kiri" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm mt-0.5">
+                                    <div class="flex items-center gap-1">
+                                        <input type="text" wire:model="leftItems.{{ $idx }}.text" data-testid="input-left-{{ $left['id'] }}"
+                                               placeholder="Pernyataan kiri" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm">
+                                        <button type="button" @click="openMathModalForField('leftItems.{{ $idx }}.text')" title="Sisipkan Rumus"
+                                                class="shrink-0 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 text-[#0F295C] px-2.5 py-2 text-xs font-bold cursor-pointer">&sum;</button>
+                                    </div>
+                                    @if (str_contains((string) ($left['text'] ?? ''), '$'))
+                                        <div class="text-xs text-slate-700 bg-white border border-blue-100 rounded-lg px-2 py-1">{!! e($left['text']) !!}</div>
+                                    @endif
                                 </div>
-                                <div class="md:col-span-4">
+                                <div class="md:col-span-4 space-y-1">
                                     <label class="text-[11px] font-bold text-slate-500">Kanan ({{ $rightItems[$idx]['id'] ?? '' }})</label>
-                                    <input type="text" wire:model="rightItems.{{ $idx }}.text" data-testid="input-right-{{ $rightItems[$idx]['id'] ?? $idx }}"
-                                           placeholder="Pilihan kanan" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm mt-0.5">
+                                    <div class="flex items-center gap-1">
+                                        <input type="text" wire:model="rightItems.{{ $idx }}.text" data-testid="input-right-{{ $rightItems[$idx]['id'] ?? $idx }}"
+                                               placeholder="Pilihan kanan" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm">
+                                        <button type="button" @click="openMathModalForField('rightItems.{{ $idx }}.text')" title="Sisipkan Rumus"
+                                                class="shrink-0 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 text-[#0F295C] px-2.5 py-2 text-xs font-bold cursor-pointer">&sum;</button>
+                                    </div>
+                                    @if (str_contains((string) ($rightItems[$idx]['text'] ?? ''), '$'))
+                                        <div class="text-xs text-slate-700 bg-white border border-blue-100 rounded-lg px-2 py-1">{!! e($rightItems[$idx]['text']) !!}</div>
+                                    @endif
                                 </div>
                                 <div class="md:col-span-3">
                                     <label class="text-[11px] font-bold text-emerald-700">Kunci Pasangan {{ $left['id'] }}</label>
-                                    <select wire:model="matchingPairs.{{ $left['id'] }}" data-testid="select-pair-{{ $left['id'] }}" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm mt-0.5">
+                                    <select wire:model="matchingPairs.{{ $left['id'] }}" data-testid="select-pair-{{ $left['id'] }}" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm mt-1">
                                         @foreach ($rightItems as $rOpt)
                                             <option value="{{ $rOpt['id'] }}">{{ $rOpt['id'] }}: {{ $rOpt['text'] ?: '...' }}</option>
                                         @endforeach
                                     </select>
                                 </div>
-                                <div class="md:col-span-1 text-right pt-4">
+                                <div class="md:col-span-1 text-right pt-6">
                                     @if (count($leftItems) > 2)
                                         <button type="button" wire:click="removeMatchingRow({{ $idx }})" class="text-xs text-red-500 font-semibold cursor-pointer">Hapus</button>
                                     @endif
@@ -176,6 +293,152 @@
                 </button>
             </div>
         </form>
+
+        {{-- Modal Pembuat Rumus Matematika Visual (Tanpa Hafal Kode) --}}
+        <div x-show="showMathModal" x-cloak
+             @keydown.escape.window="showMathModal && closeMathModal()"
+             class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 overflow-y-auto"
+             data-testid="modal-math-builder">
+            <div class="bg-white rounded-2xl max-w-2xl w-full shadow-2xl overflow-hidden my-6" @click.stop>
+                <div class="cbt-hero-gradient text-white px-6 py-4 flex items-center justify-between">
+                    <div>
+                        <h3 class="text-base font-bold">Sisipkan Rumus Matematika</h3>
+                        <p class="text-xs text-blue-100 mt-0.5">Isi kotak pembentuk rumus atau pilih contoh siap pakai — tidak perlu hafal kode rumus.</p>
+                    </div>
+                    <button type="button" @click="closeMathModal()" class="rounded-lg bg-white/15 hover:bg-white/25 px-3 py-1 text-xs font-semibold cursor-pointer">Tutup</button>
+                </div>
+
+                <div class="p-5 space-y-4 max-h-[78vh] overflow-y-auto">
+                    {{-- Pratinjau Hasil Rumus --}}
+                    <div class="rounded-xl bg-slate-50 border border-slate-200 p-4">
+                        <div class="flex items-center justify-between mb-2">
+                            <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Tampilan Rumus untuk Murid</span>
+                            <button type="button" x-show="mathLatex.trim() !== ''" @click="mathLatex = ''"
+                                    class="text-xs font-semibold text-red-500 hover:text-red-700 cursor-pointer">Kosongkan</button>
+                        </div>
+                        <div class="min-h-[56px] flex items-center justify-center text-lg text-[#0F295C] overflow-x-auto py-1 no-katex"
+                             x-html="renderedMathPreview"></div>
+                    </div>
+
+                    {{-- Tab Mode --}}
+                    <div class="flex gap-2 border-b border-slate-200 pb-2">
+                        <button type="button" @click="mathTab = 'builder'"
+                                :class="mathTab === 'builder' ? 'bg-[#0F295C] text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'"
+                                class="rounded-lg px-3.5 py-1.5 text-xs font-bold transition cursor-pointer">
+                            Isi Kotak (Mudah)
+                        </button>
+                        <button type="button" @click="mathTab = 'presets'"
+                                :class="mathTab === 'presets' ? 'bg-[#0F295C] text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'"
+                                class="rounded-lg px-3.5 py-1.5 text-xs font-bold transition cursor-pointer">
+                            Contoh Rumus Siap Pakai
+                        </button>
+                    </div>
+
+                    {{-- Tab 1: Pembentuk Rumus Visual (Isi Kotak) --}}
+                    <div x-show="mathTab === 'builder'" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {{-- Pecahan --}}
+                        <div class="rounded-xl border border-slate-200 p-3.5 bg-slate-50/50 space-y-2.5">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-bold text-[#0F295C]">Pecahan</span>
+                                <button type="button" @click="applyFractionBuilder()" data-testid="btn-add-fraction"
+                                        class="rounded-lg bg-[#1976D2] hover:bg-[#0D47A1] text-white px-2.5 py-1 text-[11px] font-bold cursor-pointer">+ Tambahkan</button>
+                            </div>
+                            <div class="flex flex-col items-center gap-1.5">
+                                <input type="text" x-model="fracNum" placeholder="Pembilang (atas)" data-testid="input-frac-num"
+                                       class="w-36 text-center rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs">
+                                <div class="w-36 h-0.5 bg-slate-500"></div>
+                                <input type="text" x-model="fracDen" placeholder="Penyebut (bawah)" data-testid="input-frac-den"
+                                       class="w-36 text-center rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs">
+                            </div>
+                        </div>
+
+                        {{-- Pangkat --}}
+                        <div class="rounded-xl border border-slate-200 p-3.5 bg-slate-50/50 space-y-2.5">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-bold text-[#0F295C]">Pangkat</span>
+                                <button type="button" @click="applyPowerBuilder()"
+                                        class="rounded-lg bg-[#1976D2] hover:bg-[#0D47A1] text-white px-2.5 py-1 text-[11px] font-bold cursor-pointer">+ Tambahkan</button>
+                            </div>
+                            <div class="flex items-center justify-center gap-2 pt-2">
+                                <input type="text" x-model="powBase" placeholder="Bilangan"
+                                       class="w-24 text-center rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm">
+                                <input type="text" x-model="powExp" placeholder="Pangkat"
+                                       class="w-16 -mt-5 text-center rounded-lg border border-blue-200 bg-white px-2 py-1 text-xs">
+                            </div>
+                        </div>
+
+                        {{-- Akar --}}
+                        <div class="rounded-xl border border-slate-200 p-3.5 bg-slate-50/50 space-y-2.5">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-bold text-[#0F295C]">Akar</span>
+                                <button type="button" @click="applyRootBuilder()"
+                                        class="rounded-lg bg-[#1976D2] hover:bg-[#0D47A1] text-white px-2.5 py-1 text-[11px] font-bold cursor-pointer">+ Tambahkan</button>
+                            </div>
+                            <div class="flex items-center justify-center gap-1.5 pt-1">
+                                <input type="text" x-model="rootDeg" placeholder="3 (ops)" title="Kosongkan untuk akar kuadrat"
+                                       class="w-14 -mt-4 text-center rounded-lg border border-slate-200 bg-white px-1.5 py-1 text-[11px]">
+                                <span class="text-xl font-bold text-slate-600">&radic;</span>
+                                <input type="text" x-model="rootVal" placeholder="Isi akar"
+                                       class="w-28 text-center rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm">
+                            </div>
+                        </div>
+
+                        {{-- Logaritma --}}
+                        <div class="rounded-xl border border-slate-200 p-3.5 bg-slate-50/50 space-y-2.5">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-bold text-[#0F295C]">Logaritma</span>
+                                <button type="button" @click="applyLogBuilder()"
+                                        class="rounded-lg bg-[#1976D2] hover:bg-[#0D47A1] text-white px-2.5 py-1 text-[11px] font-bold cursor-pointer">+ Tambahkan</button>
+                            </div>
+                            <div class="flex items-center justify-center gap-1.5 pt-1">
+                                <span class="text-sm font-bold text-slate-700">log</span>
+                                <input type="text" x-model="logBase" placeholder="Basis"
+                                       class="w-14 mt-3 text-center rounded-lg border border-slate-200 bg-white px-1.5 py-1 text-[11px]">
+                                <input type="text" x-model="logVal" placeholder="Nilai"
+                                       class="w-24 text-center rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm">
+                            </div>
+                        </div>
+                    </div>
+
+                    {{-- Tab 2: Contoh Rumus Siap Pakai --}}
+                    <div x-show="mathTab === 'presets'" class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                        <template x-for="preset in mathPresets" :key="preset.label">
+                            <button type="button" @click="selectPreset(preset.latex)"
+                                    class="rounded-xl border border-slate-200 hover:border-[#1976D2] hover:bg-blue-50/60 p-3 text-center transition cursor-pointer flex flex-col items-center justify-center gap-1.5">
+                                <span class="text-[11px] font-semibold text-slate-500" x-text="preset.label"></span>
+                                <span class="text-sm text-[#0F295C] no-katex" x-html="window.renderCbtLatexString(preset.latex, false)"></span>
+                            </button>
+                        </template>
+                    </div>
+
+                    {{-- Penyesuaian Angka / Operator --}}
+                    <div class="pt-2 border-t border-slate-100 space-y-2">
+                        <div class="flex flex-wrap items-center gap-1">
+                            <span class="text-[11px] font-semibold text-slate-500 mr-1">Tambah Cepat:</span>
+                            <template x-for="tok in quickMathTokens" :key="tok.label">
+                                <button type="button" @click="appendMathSnippet(tok.snippet)"
+                                        class="rounded-lg border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-[#1976D2] px-2 py-1 text-[11px] font-semibold text-slate-700 cursor-pointer"
+                                        x-text="tok.label"></button>
+                            </template>
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-semibold text-slate-500 mb-1">Ubah angka atau huruf rumus (opsional)</label>
+                            <input type="text" x-model="mathLatex" data-testid="input-math-formula"
+                                   placeholder="Hasil rumus akan muncul otomatis di sini..."
+                                   class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-mono text-slate-700 focus:border-[#1976D2] outline-none">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
+                    <button type="button" @click="closeMathModal()" class="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-600 cursor-pointer">Batal</button>
+                    <button type="button" @click="commitMath()" data-testid="btn-commit-math"
+                            class="rounded-xl bg-[#1976D2] hover:bg-[#0D47A1] text-white px-4 py-2 text-xs font-bold shadow-sm cursor-pointer">
+                        <span x-text="mathTarget.chipEl ? 'Perbarui Rumus' : (mathTarget.type === 'field' ? 'Sisipkan ke Pilihan' : 'Sisipkan ke Soal')"></span>
+                    </button>
+                </div>
+            </div>
+        </div>
     </div>
 
     {{-- Daftar Butir Soal --}}
@@ -191,7 +454,7 @@
                             <span class="inline-flex rounded-full bg-[#0F295C] text-white px-2.5 py-0.5 text-xs font-bold">Soal #{{ $idx + 1 }}</span>
                             <span class="inline-flex rounded-full bg-blue-50 text-[#1976D2] px-2.5 py-0.5 text-xs font-bold">{{ number_format((float) $q->points, 1) }} Poin</span>
                         </div>
-                        <div class="text-sm text-slate-800">{!! $q->question_text !!}</div>
+                        <div class="text-sm text-slate-800 cbt-rich-content">{!! $q->question_text !!}</div>
                         @if ($q->question_type === 'essay')
                             <p class="text-xs text-emerald-700 bg-emerald-50 rounded-lg px-3 py-1.5">
                                 <strong>Rubrik:</strong> {{ $q->answer_key_json['rubric'] ?? '-' }}
@@ -204,7 +467,7 @@
                     </div>
                 </div>
             @empty
-                <div class="p-10 text-center text-sm text-slate-400">Belum ada butir soal untuk blueprint ini.</div>
+                <div class="p-10 text-center text-sm text-slate-400">Belum ada butir soal untuk jenis soal ini.</div>
             @endforelse
         </div>
     </div>
@@ -222,7 +485,7 @@
                 </div>
 
                 <div class="p-6 space-y-5" x-data="{ previewPairs: {}, activeLeft: null }" x-init="$nextTick(() => window.renderCbtMath && window.renderCbtMath($el))">
-                    <div class="text-sm text-slate-800 leading-relaxed border-b border-slate-100 pb-4">
+                    <div class="text-sm text-slate-800 leading-relaxed border-b border-slate-100 pb-4 cbt-rich-content">
                         {!! $question_text ?: '<em class=\'text-slate-400\'>(Belum ada teks soal yang ditulis)</em>' !!}
                     </div>
 
