@@ -285,7 +285,7 @@ class CbtDemoExamSeeder extends Seeder
                 'duration_minutes' => 10,
                 'passing_grade' => 75.00,
                 'token' => 'CBT26X',
-                'token_expires_at' => now()->addHours(24),
+                'token_expires_at' => now()->addDays(7),
                 'max_violations' => 3,
                 'randomize_questions' => true,
                 'randomize_options' => true,

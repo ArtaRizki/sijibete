@@ -686,9 +686,15 @@ $app = require 'bootstrap/app.php';
 $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
 $today = date('Y-m-d');
 $nextWeek = date('Y-m-d', strtotime('+7 days'));
+$tokenExpires = date('Y-m-d H:i:s', strtotime('+7 days'));
 Illuminate\Support\Facades\DB::table('exam_schedules')
     ->where('token', 'CBT26X')
-    ->update(['exam_date' => $today, 'start_time' => '00:00:00', 'end_time' => '23:59:00']);
+    ->update([
+        'exam_date' => $today,
+        'start_time' => '00:00:00',
+        'end_time' => '23:59:00',
+        'token_expires_at' => $tokenExpires,
+    ]);
 Illuminate\Support\Facades\DB::table('exam_periods')
     ->where('id', 1)
     ->update(['start_date' => $today, 'end_date' => $nextWeek]);
