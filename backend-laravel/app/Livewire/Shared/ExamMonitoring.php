@@ -9,6 +9,7 @@ use App\Models\ExamScheduleOverride;
 use App\Models\Student;
 use App\Models\StudentClassEnrollment;
 use App\Services\ExamSessionService;
+use App\Services\ExamTokenService;
 use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
@@ -78,6 +79,17 @@ class ExamMonitoring extends Component
             ->whereHas('examSchedule.examPeriod', fn ($q) => $q->where('school_id', $user->school_id))
             ->when($user->isTeacher(), fn ($q) => $q->whereHas('examSchedule', fn ($s) => $s->where('proctor_id', $user->id)))
             ->findOrFail($attemptId);
+    }
+
+    public function refreshToken(ExamTokenService $tokenService): void
+    {
+        if (! $this->scheduleId) {
+            return;
+        }
+
+        $schedule = $this->availableSchedulesQuery()->findOrFail($this->scheduleId);
+        $token = $tokenService->issueToken($schedule, auth()->user());
+        session()->flash('success', "Token ujian baru berhasil diterbitkan (berlaku 4 jam): {$token}");
     }
 
     public function resetLogin(int $attemptId): void

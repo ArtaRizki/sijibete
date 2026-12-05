@@ -8,10 +8,29 @@
             <h1 class="text-xl sm:text-2xl font-bold mt-2">
                 Monitoring Ujian{{ $selectedSchedule ? ': ' . $selectedSchedule->subject?->name . ' (' . $selectedSchedule->schoolClass?->full_name . ')' : '' }}
             </h1>
-            <p class="text-sm text-blue-100 mt-1">
-                Pantau progres pengerjaan, pelanggaran anti-contek, dan lakukan aksi darurat pengawas.
-                @if ($selectedSchedule?->token)
-                    &bull; Token Aktif: <strong class="font-mono tracking-widest bg-white/20 px-2 py-0.5 rounded">{{ $selectedSchedule->token }}</strong>
+            <p class="text-sm text-blue-100 mt-1 flex flex-wrap items-center gap-2">
+                <span>Pantau progres pengerjaan, pelanggaran anti-contek, dan lakukan aksi darurat pengawas.</span>
+                @if ($selectedSchedule)
+                    @if ($selectedSchedule->token && ! $selectedSchedule->isTokenExpired())
+                        <span class="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-2.5 py-0.5 text-xs text-white">
+                            Token: <strong class="font-mono tracking-widest">{{ $selectedSchedule->token }}</strong>
+                            @if ($selectedSchedule->token_expires_at)
+                                <span class="text-blue-100">(s/d {{ $selectedSchedule->token_expires_at->format('d/m H:i') }})</span>
+                            @endif
+                        </span>
+                    @elseif ($selectedSchedule->token)
+                        <span class="inline-flex items-center gap-1.5 rounded-lg bg-red-500/90 px-2.5 py-0.5 text-xs font-bold text-white">
+                            Token {{ $selectedSchedule->token }} Kadaluarsa
+                        </span>
+                    @else
+                        <span class="inline-flex items-center rounded-lg bg-amber-500/80 px-2.5 py-0.5 text-xs font-semibold text-white">
+                            Token Belum Dibuat
+                        </span>
+                    @endif
+                    <button type="button" wire:click="refreshToken" data-testid="btn-monitoring-refresh-token"
+                            class="inline-flex items-center rounded-lg bg-emerald-500 hover:bg-emerald-400 text-white px-2.5 py-0.5 text-xs font-bold shadow-sm cursor-pointer">
+                        {{ $selectedSchedule->isTokenExpired() ? 'Generate Token Baru' : 'Refresh Token' }}
+                    </button>
                 @endif
             </p>
         </div>

@@ -45,9 +45,21 @@
                             </td>
                             <td class="px-4 py-3.5">
                                 @if ($schedule->token)
-                                    <span class="inline-flex rounded-lg bg-[#0F295C] text-white font-mono text-sm font-bold tracking-widest px-3 py-1" data-testid="proctor-token-{{ $schedule->id }}">
-                                        {{ $schedule->token }}
-                                    </span>
+                                    @php $tokenExpired = $schedule->isTokenExpired(); @endphp
+                                    <div class="flex flex-col items-start gap-1">
+                                        <span class="inline-flex rounded-lg {{ $tokenExpired ? 'bg-red-100 text-red-700 line-through' : 'bg-[#0F295C] text-white' }} font-mono text-sm font-bold tracking-widest px-3 py-1" data-testid="proctor-token-{{ $schedule->id }}">
+                                            {{ $schedule->token }}
+                                        </span>
+                                        @if ($tokenExpired)
+                                            <span class="inline-flex items-center gap-1 rounded-full bg-red-50 border border-red-200 text-red-700 px-2 py-0.5 text-[10px] font-bold">
+                                                Kadaluarsa{{ $schedule->token_expires_at ? ' (' . $schedule->token_expires_at->format('d/m H:i') . ')' : '' }}
+                                            </span>
+                                        @elseif ($schedule->token_expires_at)
+                                            <span class="text-[11px] font-medium text-emerald-700">
+                                                Aktif s/d {{ $schedule->token_expires_at->format('d/m H:i') }}
+                                            </span>
+                                        @endif
+                                    </div>
                                 @else
                                     <span class="text-xs text-slate-400">Belum ada</span>
                                 @endif
@@ -57,8 +69,8 @@
                             </td>
                             <td class="px-4 py-3.5 text-right space-x-1 whitespace-nowrap">
                                 <button type="button" wire:click="generateToken({{ $schedule->id }})" data-testid="btn-generate-token-{{ $schedule->id }}"
-                                        class="rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 text-xs font-semibold cursor-pointer">
-                                    Generate Token
+                                        class="rounded-lg {{ ($schedule->token && $schedule->isTokenExpired()) ? 'bg-amber-500 hover:bg-amber-600' : 'bg-emerald-600 hover:bg-emerald-700' }} text-white px-2.5 py-1.5 text-xs font-semibold cursor-pointer">
+                                    {{ ($schedule->token && $schedule->isTokenExpired()) ? 'Generate Ulang' : 'Generate Token' }}
                                 </button>
                                 <a href="{{ route('guru.exam-schedules.detail', $schedule->id) }}" data-testid="btn-detail-ujian-{{ $schedule->id }}"
                                    class="inline-flex rounded-lg bg-[#1976D2] hover:bg-[#0D47A1] text-white px-2.5 py-1.5 text-xs font-semibold">

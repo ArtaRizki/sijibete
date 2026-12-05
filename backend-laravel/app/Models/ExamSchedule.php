@@ -78,4 +78,13 @@ class ExamSchedule extends Model
     {
         return $this->hasMany(ExamAttempt::class);
     }
+
+    public function isTokenExpired(): bool
+    {
+        if (! $this->token) {
+            return true;
+        }
+
+        return $this->token_expires_at !== null && $this->token_expires_at->isPast();
+    }
 }

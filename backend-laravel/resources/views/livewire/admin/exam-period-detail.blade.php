@@ -163,9 +163,21 @@
                             <td class="px-5 py-3.5 text-xs font-medium text-slate-700">{{ $schedule->proctor?->name }}</td>
                             <td class="px-5 py-3.5">
                                 @if ($schedule->token)
-                                    <span class="inline-flex rounded-lg bg-[#0F295C] text-white font-mono text-xs font-bold tracking-widest px-2.5 py-1" data-testid="schedule-token-{{ $schedule->id }}">
-                                        {{ $schedule->token }}
-                                    </span>
+                                    @php $tokenExpired = $schedule->isTokenExpired(); @endphp
+                                    <div class="flex flex-col items-start gap-1">
+                                        <span class="inline-flex rounded-lg {{ $tokenExpired ? 'bg-red-100 text-red-700 line-through' : 'bg-[#0F295C] text-white' }} font-mono text-xs font-bold tracking-widest px-2.5 py-1" data-testid="schedule-token-{{ $schedule->id }}">
+                                            {{ $schedule->token }}
+                                        </span>
+                                        @if ($tokenExpired)
+                                            <span class="inline-flex rounded-full bg-red-50 border border-red-200 text-red-700 px-2 py-0.5 text-[10px] font-bold">
+                                                Kadaluarsa
+                                            </span>
+                                        @elseif ($schedule->token_expires_at)
+                                            <span class="text-[10px] font-medium text-emerald-700">
+                                                s/d {{ $schedule->token_expires_at->format('d/m H:i') }}
+                                            </span>
+                                        @endif
+                                    </div>
                                 @else
                                     <span class="text-xs text-slate-400">Belum digenerate</span>
                                 @endif
