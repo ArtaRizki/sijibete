@@ -1,21 +1,30 @@
 # ==============================================================================
-# CBT Sekolah - Automated Setup untuk Windows 11 Kosongan
-# Otomatis install: VC++ Redistributable, Git, PHP 8.3, Composer, Node.js LTS,
-# MariaDB Server, konfigurasi php.ini + SSL CA, clone repo (jika belum ada),
-# migrasi + seeder demo, build aset Vite, lalu menjalankan server lokal.
+# CBT Sekolah - Automated Setup untuk Windows 11 Kosongan (Hardened Edition)
+# Otomatis install: VC++ Redistributable, Git, PHP 8.3 (winget / fallback ZIP),
+# Composer, Node.js LTS, MariaDB Server (dengan fallback SQLite jika terblokir),
+# konfigurasi php.ini + SSL CA + verifikasi php -m, clone repo (resumable),
+# migrasi aman (idempotent), build aset Vite, firewall LAN, & jalankan server.
 #
 # Cara pakai: Klik 2x file SETUP_WINDOWS11.bat
+# Log tersimpan otomatis di: setup-windows11.log
 # ==============================================================================
 
 param(
     [string]$RepoUrl = "https://github.com/ArtaRizki/sijibete.git",
     [string]$InstallDir = "",
     [int]$Port = 8000,
+    [switch]$FreshDatabase,
     [switch]$SkipRun
 )
 
-$ErrorActionPreference = "Stop"
+# PENTING: Di PowerShell 5.1, jangan gunakan "Stop" global karena output stderr normal
+# dari git/composer/npm akan dianggap terminating error. Kita cek $LASTEXITCODE secara eksplisit.
+$ErrorActionPreference = "Continue"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
+$ScriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
+$LogPath = Join-Path $ScriptRoot "setup-windows11.log"
+try { Start-Transcript -Path $LogPath -Force | Out-Null } catch {}
 
 function Write-Step([string]$Msg) {
     Write-Host ""
@@ -33,33 +42,131 @@ function Write-Warn([string]$Msg) {
 function Refresh-SessionPath {
     $machinePath = [Environment]::GetEnvironmentVariable("Path", "Machine")
     $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
-    $combined = @($machinePath, $userPath) -join ";"
-    $env:PATH = $combined
+    $extra = @(
+        "C:\CBT-Tools\php83",
+        "C:\Program Files\Git\cmd",
+        "C:\Program Files\nodejs"
+    ) | Where-Object { Test-Path $_ }
+    $parts = @($extra + ($machinePath -split ';') + ($userPath -split ';')) |
+        Where-Object { $_ -and $_.Trim() -ne "" } |
+        Select-Object -Unique
+    $env:PATH = ($parts -join ";")
+}
+
+function Add-MachinePathEntry([string]$Dir) {
+    if (-not $Dir -or -not (Test-Path $Dir)) { return }
+    try {
+        $current = [Environment]::GetEnvironmentVariable("Path", "Machine")
+        $entries = ($current -split ';') | Where-Object { $_ -and $_.Trim() -ne "" }
+        $exists = $entries | Where-Object { $_.TrimEnd('\').ToLowerInvariant() -eq $Dir.TrimEnd('\').ToLowerInvariant() }
+        if (-not $exists) {
+            $newPath = (($entries + $Dir) -join ';')
+            [Environment]::SetEnvironmentVariable("Path", $newPath, "Machine")
+            Write-Ok "Menambahkan ke System PATH permanen: $Dir"
+        }
+    } catch {
+        Write-Warn "Tidak bisa menyimpan ke System PATH ($Dir), tetap lanjut dengan session PATH."
+    }
+    if (-not (($env:PATH -split ';') -contains $Dir)) {
+        $env:PATH = "$Dir;" + $env:PATH
+    }
+}
+
+function Invoke-NativeWithRetry {
+    param(
+        [Parameter(Mandatory = $true)][string]$FilePath,
+        [string[]]$ArgumentList = @(),
+        [int]$MaxAttempts = 1,
+        [int]$DelaySeconds = 4,
+        [string]$Label = ""
+    )
+    for ($attempt = 1; $attempt -le $MaxAttempts; $attempt++) {
+        if ($MaxAttempts -gt 1 -and $attempt -gt 1) {
+            Write-Warn "Mengulang $Label (percobaan $attempt/$MaxAttempts)..."
+            Start-Sleep -Seconds $DelaySeconds
+        }
+        $global:LASTEXITCODE = 0
+        & $FilePath @ArgumentList
+        if ($LASTEXITCODE -eq 0) {
+            return $true
+        }
+        Write-Warn "$Label keluar dengan kode $LASTEXITCODE."
+    }
+    return $false
+}
+
+function Test-TcpPort([string]$HostName, [int]$TargetPort, [int]$TimeoutMs = 1000) {
+    try {
+        $client = New-Object System.Net.Sockets.TcpClient
+        $iar = $client.BeginConnect($HostName, $TargetPort, $null, $null)
+        $connected = $iar.AsyncWaitHandle.WaitOne($TimeoutMs, $false)
+        if ($connected) {
+            try { $client.EndConnect($iar); $client.Close(); return $true } catch {}
+        }
+        $client.Close()
+    } catch {}
+    return $false
+}
+
+function Wait-TcpPort([string]$HostName, [int]$TargetPort, [int]$MaxSeconds = 30) {
+    for ($i = 1; $i -le $MaxSeconds; $i++) {
+        if (Test-TcpPort $HostName $TargetPort 800) { return $true }
+        Start-Sleep -Seconds 1
+    }
+    return $false
 }
 
 function Install-WingetPkg([string]$Id, [string]$Label, [string]$OverrideArgs = "") {
+    if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+        Write-Warn "winget tidak tersedia, lewati $Label via winget."
+        return $false
+    }
     Write-Host "    Memasang $Label ($Id)..." -ForegroundColor White
     $args = @(
-        "install", "--id", $Id, "--exact", "--silent",
+        "install", "--id", $Id, "--exact", "--source", "winget", "--silent",
         "--accept-package-agreements", "--accept-source-agreements",
         "--disable-interactivity"
     )
     if ($OverrideArgs -ne "") {
         $args += @("--override", $OverrideArgs)
     }
+    $global:LASTEXITCODE = 0
     & winget @args
     $code = $LASTEXITCODE
-    # 0 = sukses, -1978335189 (0x8A15002B) = sudah terpasang versi terbaru
-    if ($code -ne 0 -and $code -ne -1978335189) {
-        Write-Warn "winget mengembalikan kode $code untuk $Id (melanjutkan verifikasi manual)..."
-    }
     Refresh-SessionPath
+    # 0 = sukses, -1978335189 (0x8A15002B) = sudah terpasang versi terbaru
+    if ($code -eq 0 -or $code -eq -1978335189) {
+        return $true
+    }
+    Write-Warn "winget mengembalikan kode $code untuk $Id (akan dicek verifikasi/fallback)."
+    return $false
+}
+
+function Download-FileSafe([string]$Url, [string]$OutFile) {
+    $dir = Split-Path -Parent $OutFile
+    if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+
+    if (Get-Command curl.exe -ErrorAction SilentlyContinue) {
+        foreach ($ipFlag in @("-4", "")) {
+            $args = @("-fsSL", "--retry", "3", "--connect-timeout", "20", "-o", $OutFile, $Url)
+            if ($ipFlag -ne "") { $args = @($ipFlag) + $args }
+            $global:LASTEXITCODE = 0
+            & curl.exe @args
+            if ($LASTEXITCODE -eq 0 -and (Test-Path $OutFile) -and (Get-Item $OutFile).Length -gt 1000) {
+                return
+            }
+        }
+    }
+    Invoke-WebRequest -Uri $Url -OutFile $OutFile -UseBasicParsing -ErrorAction Stop
 }
 
 function Find-Php83Exe {
     $candidates = @()
 
-    # 1. Laragon PHP 8.3+
+    # 1. Lokasi portable CBT-Tools & Laragon PHP 8.3+
+    if (Test-Path "C:\CBT-Tools\php83\php.exe") {
+        $candidates += "C:\CBT-Tools\php83\php.exe"
+    }
     if (Test-Path "C:\laragon\bin\php") {
         $candidates += Get-ChildItem "C:\laragon\bin\php" -Directory -ErrorAction SilentlyContinue |
             Where-Object { $_.Name -match "php-8\.[3-9]" } |
@@ -67,18 +174,24 @@ function Find-Php83Exe {
             ForEach-Object { Join-Path $_.FullName "php.exe" }
     }
 
-    # 2. WinGet PHP 8.3/8.4 packages
-    $wingetPkgRoot = Join-Path $env:LOCALAPPDATA "Microsoft\WinGet\Packages"
-    if (Test-Path $wingetPkgRoot) {
-        $candidates += Get-ChildItem $wingetPkgRoot -Directory -Filter "PHP.PHP.8.*" -ErrorAction SilentlyContinue |
-            Sort-Object Name -Descending |
-            ForEach-Object {
-                Get-ChildItem $_.FullName -Recurse -Filter "php.exe" -ErrorAction SilentlyContinue |
-                    Select-Object -First 1 -ExpandProperty FullName
-            }
+    # 2. WinGet PHP 8.3/8.4 di profil saat ini maupun profil user lain (Admin vs Standard)
+    $wingetRoots = @((Join-Path $env:LOCALAPPDATA "Microsoft\WinGet\Packages"))
+    if (Test-Path "C:\Users") {
+        $wingetRoots += Get-ChildItem "C:\Users" -Directory -ErrorAction SilentlyContinue |
+            ForEach-Object { Join-Path $_.FullName "AppData\Local\Microsoft\WinGet\Packages" }
+    }
+    foreach ($wr in ($wingetRoots | Select-Object -Unique)) {
+        if (Test-Path $wr) {
+            $candidates += Get-ChildItem $wr -Directory -Filter "PHP.PHP.8.*" -ErrorAction SilentlyContinue |
+                Sort-Object Name -Descending |
+                ForEach-Object {
+                    Get-ChildItem $_.FullName -Recurse -Filter "php.exe" -ErrorAction SilentlyContinue |
+                        Select-Object -First 1 -ExpandProperty FullName
+                }
+        }
     }
 
-    # 3. Standard Program Files / C:\php
+    # 3. Lokasi standar Program Files / C:\php
     foreach ($root in @("C:\Program Files\PHP", "C:\php", "C:\tools\php")) {
         if (Test-Path $root) {
             $candidates += Get-ChildItem $root -Recurse -Filter "php.exe" -ErrorAction SilentlyContinue |
@@ -86,7 +199,7 @@ function Find-Php83Exe {
         }
     }
 
-    # 4. Current PATH
+    # 4. PATH aktif
     $cmd = Get-Command php -ErrorAction SilentlyContinue
     if ($cmd) {
         try {
@@ -99,7 +212,7 @@ function Find-Php83Exe {
     foreach ($exe in ($candidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -Unique)) {
         try {
             $ver = (& $exe -r "echo PHP_VERSION_ID;" 2>$null)
-            if ([int]$ver -ge 80300) {
+            if ($ver -match '^\d+$' -and [int]$ver -ge 80300) {
                 return $exe
             }
         } catch {}
@@ -108,12 +221,64 @@ function Find-Php83Exe {
     return $null
 }
 
+function Install-Php83DirectFallback {
+    Write-Warn "Mencoba unduh langsung PHP 8.3 resmi (ZIP portable) ke C:\CBT-Tools\php83 ..."
+    $targetDir = "C:\CBT-Tools\php83"
+    $tmpJson = Join-Path $env:TEMP "php_releases.json"
+    $tmpZip = Join-Path $env:TEMP "php83_win64.zip"
+
+    Download-FileSafe "https://windows.php.net/downloads/releases/releases.json" $tmpJson
+    $rel = Get-Content -Raw -Path $tmpJson | ConvertFrom-Json
+    $php83 = $rel.'8.3'
+    if (-not $php83) { throw "Metadata PHP 8.3 tidak ditemukan di windows.php.net." }
+
+    # Pilih paket TS x64 VS16
+    $zipName = $null
+    foreach ($prop in $php83.PSObject.Properties) {
+        if ($prop.Name -match '^ts-vs16-x64$' -and $prop.Value.zip.path) {
+            $zipName = $prop.Value.zip.path
+            break
+        }
+    }
+    if (-not $zipName) {
+        throw "Paket ZIP PHP 8.3 x64 VS16 tidak ditemukan di releases.json."
+    }
+
+    $zipUrl = "https://windows.php.net/downloads/releases/$zipName"
+    Write-Host "    Mengunduh $zipUrl ..." -ForegroundColor White
+    Download-FileSafe $zipUrl $tmpZip
+
+    if (Test-Path $targetDir) { Remove-Item -Recurse -Force $targetDir }
+    New-Item -ItemType Directory -Force -Path $targetDir | Out-Null
+    Expand-Archive -Path $tmpZip -DestinationPath $targetDir -Force
+    Remove-Item -Force $tmpZip, $tmpJson -ErrorAction SilentlyContinue
+
+    return (Join-Path $targetDir "php.exe")
+}
+
 function Find-MysqlClientExe {
     $candidates = @()
 
+    # 1. Ekstrak folder bin langsung dari Windows Service MariaDB/MySQL
+    try {
+        $svcs = Get-CimInstance Win32_Service -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -match "^(MariaDB|MySQL)" -and $_.PathName }
+        foreach ($s in $svcs) {
+            if ($s.PathName -match '"([^"]+)"' -or $s.PathName -match '^([^\s]+)') {
+                $binDir = Split-Path -Parent $Matches[1]
+                foreach ($name in @("mariadb.exe", "mysql.exe")) {
+                    $p = Join-Path $binDir $name
+                    if (Test-Path $p) { $candidates += $p }
+                }
+            }
+        }
+    } catch {}
+
+    # 2. Lokasi instalasi umum Windows
     foreach ($base in @(
         "C:\Program Files\MariaDB*",
         "C:\Program Files (x86)\MariaDB*",
+        "C:\Program Files\MySQL\MySQL Server*",
         "C:\laragon\bin\mysql\mysql*",
         "C:\xampp\mysql"
     )) {
@@ -126,25 +291,21 @@ function Find-MysqlClientExe {
         }
     }
 
+    # 3. PATH aktif
     foreach ($name in @("mariadb", "mysql")) {
         $cmd = Get-Command $name -ErrorAction SilentlyContinue
         if ($cmd) { $candidates += $cmd.Source }
     }
 
-    return ($candidates | Select-Object -Unique | Select-Object -First 1)
+    return ($candidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -Unique | Select-Object -First 1)
 }
 
-function Download-FileSafe([string]$Url, [string]$OutFile) {
-    $dir = Split-Path -Parent $OutFile
-    if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
-
-    if (Get-Command curl.exe -ErrorAction SilentlyContinue) {
-        & curl.exe -4 -fsSL --retry 3 -o $OutFile $Url
-        if ($LASTEXITCODE -eq 0 -and (Test-Path $OutFile) -and (Get-Item $OutFile).Length -gt 1000) {
-            return
-        }
+function Set-IniOrEnvLine([string]$Content, [string]$Pattern, [string]$ReplacementLine) {
+    $evaluator = [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $ReplacementLine }
+    if ([regex]::IsMatch($Content, $Pattern)) {
+        return [regex]::Replace($Content, $Pattern, $evaluator)
     }
-    Invoke-WebRequest -Uri $Url -OutFile $OutFile -UseBasicParsing
+    return ($Content.TrimEnd("`r", "`n") + "`n" + $ReplacementLine + "`n")
 }
 
 function Configure-PhpIni([string]$PhpExe) {
@@ -172,33 +333,35 @@ function Configure-PhpIni([string]$PhpExe) {
     }
 
     $content = Get-Content -Raw -Path $iniPath
+    if ($null -eq $content) { $content = "" }
 
     # Aktifkan extension_dir = "ext"
-    if ($content -match '(?m)^;\s*extension_dir\s*=\s*"ext"') {
-        $content = $content -replace '(?m)^;\s*extension_dir\s*=\s*"ext"', 'extension_dir = "ext"'
-    } elseif ($content -notmatch '(?m)^extension_dir\s*=') {
-        $content += "`nextension_dir = `"ext`"`n"
+    if ($content -match '(?m)^;\s*extension_dir\s*=\s*"ext"\s*$') {
+        $content = Set-IniOrEnvLine $content '(?m)^;\s*extension_dir\s*=\s*"ext"\s*$' 'extension_dir = "ext"'
+    } elseif ($content -notmatch '(?m)^extension_dir\s*=\s*"?ext"?') {
+        $content = Set-IniOrEnvLine $content '(?m)^extension_dir\s*=.*$' 'extension_dir = "ext"'
     }
 
-    # Aktifkan seluruh ekstensi PHP yang dibutuhkan Laravel 13 + Excel + GD
+    # Aktifkan seluruh ekstensi PHP yang dibutuhkan Laravel 13 + Excel + GD + SQLite
     $requiredExts = @(
         "curl", "exif", "fileinfo", "gd", "intl", "mbstring",
         "mysqli", "openssl", "pdo_mysql", "pdo_sqlite", "sqlite3", "zip"
     )
     foreach ($ext in $requiredExts) {
-        $pattern = "(?m)^;\s*extension\s*=\s*(php_)?$ext(\.dll)?\s*$"
-        if ($content -match $pattern) {
-            $content = $content -replace $pattern, "extension=$ext"
-        } elseif ($content -notmatch "(?m)^extension\s*=\s*(php_)?$ext(\.dll)?\s*$") {
-            $content += "`nextension=$ext"
+        $commented = "(?m)^;\s*extension\s*=\s*(php_)?$ext(\.dll)?\s*$"
+        $enabled = "(?m)^extension\s*=\s*(php_)?$ext(\.dll)?\s*$"
+        if ($content -match $commented) {
+            $content = Set-IniOrEnvLine $content $commented "extension=$ext"
+        } elseif ($content -notmatch $enabled) {
+            $content = $content.TrimEnd("`r", "`n") + "`nextension=$ext`n"
         }
     }
 
-    # Pengaturan CA bundle & resource limits
-    $escapedCa = $cacertPath.Replace('\', '\\')
-    $settings = @{
-        "curl.cainfo"         = "`"$escapedCa`""
-        "openssl.cafile"      = "`"$escapedCa`""
+    # Gunakan forward slash untuk CA bundle agar aman di semua parser php.ini
+    $caForward = $cacertPath.Replace('\', '/')
+    $settings = [ordered]@{
+        "curl.cainfo"         = "`"$caForward`""
+        "openssl.cafile"      = "`"$caForward`""
         "memory_limit"        = "512M"
         "upload_max_filesize" = "16M"
         "post_max_size"       = "20M"
@@ -207,59 +370,77 @@ function Configure-PhpIni([string]$PhpExe) {
     foreach ($k in $settings.Keys) {
         $val = $settings[$k]
         $keyRegex = [regex]::Escape($k)
-        if ($content -match "(?m)^;?\s*$keyRegex\s*=.*$") {
-            $content = [regex]::Replace($content, "(?m)^;?\s*$keyRegex\s*=.*$", "$k = $val")
-        } else {
-            $content += "`n$k = $val"
-        }
+        $content = Set-IniOrEnvLine $content "(?m)^;?\s*$keyRegex\s*=.*$" "$k = $val"
     }
 
     [System.IO.File]::WriteAllText($iniPath, $content, [System.Text.UTF8Encoding]::new($false))
-    Write-Ok "Konfigurasi php.ini (12 ekstensi + SSL CA) selesai."
+
+    # Verifikasi nyata via php -m
+    $loadedMods = (& $PhpExe -m 2>$null) | ForEach-Object { $_.Trim().ToLowerInvariant() }
+    $missing = @("curl", "fileinfo", "gd", "intl", "mbstring", "openssl", "pdo_mysql", "pdo_sqlite", "zip") |
+        Where-Object { $loadedMods -notcontains $_ }
+    if ($missing.Count -gt 0) {
+        Write-Warn "Beberapa ekstensi PHP belum terdeteksi di 'php -m': $($missing -join ', '). Cek $iniPath."
+    } else {
+        Write-Ok "Konfigurasi php.ini & verifikasi 'php -m' (semua ekstensi wajib aktif) lulus!"
+    }
 }
 
-Clear-Host
-Write-Host "=================================================================" -ForegroundColor Cyan
-Write-Host "     CBT SEKOLAH - AUTO SETUP WINDOWS 11 (ZERO TO RUNNING)       " -ForegroundColor Cyan
-Write-Host "=================================================================" -ForegroundColor Cyan
+try {
+    Clear-Host
+    Write-Host "=================================================================" -ForegroundColor Cyan
+    Write-Host "     CBT SEKOLAH - AUTO SETUP WINDOWS 11 (HARDENED EDITION)      " -ForegroundColor Cyan
+    Write-Host "=================================================================" -ForegroundColor Cyan
+    Write-Host "  Log proses otomatis dicatat ke: $LogPath" -ForegroundColor DarkGray
 
-# Cek winget
-if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
-    Write-Host "[ERROR] 'winget' (App Installer) tidak ditemukan di Windows ini." -ForegroundColor Red
-    Write-Host "Silakan update 'App Installer' dari Microsoft Store terlebih dahulu, lalu jalankan ulang script ini." -ForegroundColor Yellow
-    exit 1
-}
+    Refresh-SessionPath
 
-# 1. Install Visual C++ Redistributable (wajib untuk PHP 8.3 di Windows 11 baru)
-Write-Step "[1/8] Memeriksa Visual C++ Redistributable & Git..."
-Install-WingetPkg "Microsoft.VCRedist.2015+.x64" "Visual C++ Redistributable (x64)"
+    if (Get-Command winget -ErrorAction SilentlyContinue) {
+        Write-Host "    Memperbarui katalog sumber winget..." -ForegroundColor DarkGray
+        & winget source update --name winget --accept-source-agreements *> $null
+    } else {
+        Write-Warn "winget tidak ditemukan; skrip akan mencoba memanfaatkan tool terpasang & fallback langsung."
+    }
 
-if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
-    Install-WingetPkg "Git.Git" "Git"
-} else {
-    Write-Ok "Git sudah terpasang ($(git --version))."
-}
+    # 1. Visual C++ Redistributable & Git
+    Write-Step "[1/8] Memeriksa Visual C++ Redistributable & Git..."
+    Install-WingetPkg "Microsoft.VCRedist.2015+.x64" "Visual C++ Redistributable (x64)" | Out-Null
 
-# 2. Install PHP 8.3+
-Write-Step "[2/8] Memeriksa PHP 8.3+..."
-$phpExe = Find-Php83Exe
-if (-not $phpExe) {
-    Install-WingetPkg "PHP.PHP.8.3" "PHP 8.3"
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+        Install-WingetPkg "Git.Git" "Git" | Out-Null
+        Refresh-SessionPath
+    }
+    if (-not (Get-Command git -ErrorAction SilentlyContinue) -and (Test-Path "C:\Program Files\Git\cmd\git.exe")) {
+        $env:PATH = "C:\Program Files\Git\cmd;" + $env:PATH
+    }
+    if (Get-Command git -ErrorAction SilentlyContinue) {
+        Write-Ok "Git siap ($(git --version))."
+    } else {
+        Write-Warn "Git belum terdeteksi (tetap lanjut jika folder proyek sudah diekstrak dari ZIP)."
+    }
+
+    # 2. PHP 8.3+ (WinGet -> Fallback langsung ZIP windows.php.net)
+    Write-Step "[2/8] Memeriksa PHP 8.3+..."
     $phpExe = Find-Php83Exe
-}
-if (-not $phpExe) {
-    throw "PHP 8.3 gagal dideteksi setelah instalasi. Coba tutup & buka ulang SETUP_WINDOWS11.bat."
-}
-$phpDir = Split-Path -Parent $phpExe
-$env:PATH = "$phpDir;" + $env:PATH
-Write-Ok "PHP terdeteksi: $phpExe ($(& $phpExe -r 'echo PHP_VERSION;'))"
-Configure-PhpIni $phpExe
+    if (-not $phpExe) {
+        Install-WingetPkg "PHP.PHP.8.3" "PHP 8.3" | Out-Null
+        $phpExe = Find-Php83Exe
+    }
+    if (-not $phpExe) {
+        $phpExe = Install-Php83DirectFallback
+    }
+    if (-not $phpExe -or -not (Test-Path $phpExe)) {
+        throw "PHP 8.3 gagal dipasang baik via winget maupun unduh ZIP langsung."
+    }
+    $phpDir = Split-Path -Parent $phpExe
+    Add-MachinePathEntry $phpDir
+    Write-Ok "PHP siap: $phpExe ($(& $phpExe -r 'echo PHP_VERSION;'))"
+    Configure-PhpIni $phpExe
 
-# 3. Install Composer (standalone composer.phar agar 100% stabil tanpa GUI)
-Write-Step "[3/8] Memeriksa Composer..."
-$composerPhar = Join-Path $phpDir "composer.phar"
-$composerBat = Join-Path $phpDir "composer.bat"
-if (-not (Get-Command composer -ErrorAction SilentlyContinue)) {
+    # 3. Composer (composer.phar resmi di samping php.exe)
+    Write-Step "[3/8] Memeriksa Composer..."
+    $composerPhar = Join-Path $phpDir "composer.phar"
+    $composerBat = Join-Path $phpDir "composer.bat"
     if (-not (Test-Path $composerPhar)) {
         Write-Host "    Mengunduh composer.phar resmi..." -ForegroundColor White
         Download-FileSafe "https://getcomposer.org/download/latest-stable/composer.phar" $composerPhar
@@ -267,220 +448,311 @@ if (-not (Get-Command composer -ErrorAction SilentlyContinue)) {
     $batContent = "@echo off`r`n`"%~dp0php.exe`" `"%~dp0composer.phar`" %*`r`n"
     [System.IO.File]::WriteAllText($composerBat, $batContent, [System.Text.Encoding]::ASCII)
     Write-Ok "Composer siap di $composerBat"
-} else {
-    Write-Ok "Composer sudah terpasang."
-}
 
-# 4. Install Node.js LTS
-Write-Step "[4/8] Memeriksa Node.js LTS & npm..."
-if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
-    Install-WingetPkg "OpenJS.NodeJS.LTS" "Node.js LTS"
-}
-if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
-    # Fallback default Node path
-    if (Test-Path "C:\Program Files\nodejs\node.exe") {
-        $env:PATH = "C:\Program Files\nodejs;" + $env:PATH
+    # 4. Node.js LTS & npm.cmd
+    Write-Step "[4/8] Memeriksa Node.js LTS & npm..."
+    if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
+        Install-WingetPkg "OpenJS.NodeJS.LTS" "Node.js LTS" | Out-Null
+        Refresh-SessionPath
     }
-}
-if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
-    throw "Node.js tidak ditemukan di PATH. Coba jalankan ulang SETUP_WINDOWS11.bat."
-}
-Write-Ok "Node.js terdeteksi ($(node -v)) & npm ($(npm -v))."
-
-# 5. Install / Nyalakan MariaDB Server
-Write-Step "[5/8] Memeriksa MariaDB / MySQL Server (Port 3306)..."
-$defaultDbPass = "cbtpassword123"
-$port3306Open = Test-NetConnection -ComputerName 127.0.0.1 -Port 3306 -InformationLevel Quiet -WarningAction SilentlyContinue
-
-if (-not $port3306Open) {
-    $dbSvc = Get-Service -ErrorAction SilentlyContinue | Where-Object { $_.Name -match "^(MariaDB|MySQL)" } | Select-Object -First 1
-    if ($dbSvc) {
-        Write-Host "    Menyalakan service $($dbSvc.Name)..." -ForegroundColor White
-        Start-Service -Name $dbSvc.Name -ErrorAction SilentlyContinue
-        Start-Sleep -Seconds 3
-        $port3306Open = Test-NetConnection -ComputerName 127.0.0.1 -Port 3306 -InformationLevel Quiet -WarningAction SilentlyContinue
+    if (-not (Get-Command node -ErrorAction SilentlyContinue) -and (Test-Path "C:\Program Files\nodejs\node.exe")) {
+        Add-MachinePathEntry "C:\Program Files\nodejs"
     }
-}
-
-if (-not $port3306Open) {
-    Install-WingetPkg "MariaDB.Server" "MariaDB Server" "SERVICENAME=MariaDB PASSWORD=$defaultDbPass PORT=3306 UTF8=1 /qn /norestart"
-    Start-Sleep -Seconds 3
-    $dbSvc = Get-Service -ErrorAction SilentlyContinue | Where-Object { $_.Name -match "^(MariaDB|MySQL)" } | Select-Object -First 1
-    if ($dbSvc -and $dbSvc.Status -ne "Running") {
-        Start-Service -Name $dbSvc.Name -ErrorAction SilentlyContinue
-        Start-Sleep -Seconds 3
+    if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
+        throw "Node.js tidak ditemukan setelah instalasi. Tutup jendela ini lalu jalankan ulang SETUP_WINDOWS11.bat."
     }
-    $port3306Open = Test-NetConnection -ComputerName 127.0.0.1 -Port 3306 -InformationLevel Quiet -WarningAction SilentlyContinue
-}
-
-if (-not $port3306Open) {
-    throw "Port 3306 (MariaDB/MySQL) belum aktif. Pastikan service MariaDB/XAMPP/Laragon menyala."
-}
-
-$mysqlExe = Find-MysqlClientExe
-if (-not $mysqlExe) {
-    throw "Client mysql.exe / mariadb.exe tidak ditemukan."
-}
-Write-Ok "Database aktif di port 3306 (client: $mysqlExe)."
-
-# Deteksi password root yang bekerja ("" kosong atau $defaultDbPass)
-$workingDbPass = $null
-foreach ($candidatePass in @("", $defaultDbPass)) {
-    try {
-        if ($candidatePass -eq "") {
-            & $mysqlExe -h 127.0.0.1 -P 3306 -u root -e "SELECT 1;" *> $null
-        } else {
-            & $mysqlExe -h 127.0.0.1 -P 3306 -u root "-p$candidatePass" -e "SELECT 1;" *> $null
-        }
-        if ($LASTEXITCODE -eq 0) {
-            $workingDbPass = $candidatePass
-            break
-        }
-    } catch {}
-}
-
-if ($null -eq $workingDbPass) {
-    Write-Warn "Password root MySQL/MariaDB berbeda dari default."
-    $workingDbPass = Read-Host "Masukkan password user 'root' MariaDB/MySQL di laptop ini"
-}
-
-# Buat database cbt_sekolah
-$createDbSql = "CREATE DATABASE IF NOT EXISTS cbt_sekolah CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
-if ($workingDbPass -eq "") {
-    & $mysqlExe -h 127.0.0.1 -P 3306 -u root -e $createDbSql
-} else {
-    & $mysqlExe -h 127.0.0.1 -P 3306 -u root "-p$workingDbPass" -e $createDbSql
-}
-if ($LASTEXITCODE -ne 0) { throw "Gagal membuat database cbt_sekolah." }
-Write-Ok "Database 'cbt_sekolah' siap."
-
-# 6. Siapkan folder proyek (pakai folder lokal jika sudah ada, atau git clone dari GitHub)
-Write-Step "[6/8] Menyiapkan Source Code CBT Sekolah..."
-$scriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
-if (Test-Path (Join-Path $scriptRoot "backend-laravel\artisan")) {
-    $projectDir = $scriptRoot
-    Write-Ok "Menggunakan folder proyek lokal: $projectDir"
-} else {
-    $projectDir = if ($InstallDir -ne "") { $InstallDir } else { Join-Path $scriptRoot "cbt-sekolah" }
-    if (-not (Test-Path (Join-Path $projectDir "backend-laravel\artisan"))) {
-        Write-Host "    Cloning repository $RepoUrl ke $projectDir ..." -ForegroundColor White
-        & git -c http.schannelCheckRevoke=false clone -4 $RepoUrl $projectDir
-        if ($LASTEXITCODE -ne 0) {
-            & git clone $RepoUrl $projectDir
-            if ($LASTEXITCODE -ne 0) { throw "Gagal clone repository $RepoUrl." }
-        }
-    }
-    Write-Ok "Repository siap di $projectDir"
-}
-
-$backendDir = Join-Path $projectDir "backend-laravel"
-Set-Location $backendDir
-
-# 7. Konfigurasi .env, Composer, Migrasi, Seeder & Vite Build
-Write-Step "[7/8] Install Dependensi Laravel, Migrasi Database & Build Frontend..."
-
-$envPath = Join-Path $backendDir ".env"
-if (-not (Test-Path $envPath)) {
-    Copy-Item (Join-Path $backendDir ".env.example") $envPath -Force
-}
-
-$envText = Get-Content -Raw -Path $envPath
-$envUpdates = [ordered]@{
-    "APP_NAME"         = '"CBT Sekolah"'
-    "APP_ENV"          = "local"
-    "APP_DEBUG"        = "true"
-    "APP_URL"          = "http://127.0.0.1:$Port"
-    "APP_TIMEZONE"     = "Asia/Jakarta"
-    "APP_LOCALE"       = "id"
-    "APP_FAKER_LOCALE" = "id_ID"
-    "DB_CONNECTION"    = "mysql"
-    "DB_HOST"          = "127.0.0.1"
-    "DB_PORT"          = "3306"
-    "DB_DATABASE"      = "cbt_sekolah"
-    "DB_USERNAME"      = "root"
-    "DB_PASSWORD"      = $workingDbPass
-    "SESSION_DRIVER"   = "file"
-    "CACHE_STORE"      = "file"
-    "QUEUE_CONNECTION" = "sync"
-}
-foreach ($k in $envUpdates.Keys) {
-    $v = $envUpdates[$k]
-    $kr = [regex]::Escape($k)
-    if ($envText -match "(?m)^#?\s*$kr=.*$") {
-        $envText = [regex]::Replace($envText, "(?m)^#?\s*$kr=.*$", "$k=$v")
+    $npmExe = if (Test-Path "C:\Program Files\nodejs\npm.cmd") {
+        "C:\Program Files\nodejs\npm.cmd"
+    } elseif (Get-Command npm.cmd -ErrorAction SilentlyContinue) {
+        (Get-Command npm.cmd).Source
     } else {
-        $envText += "`n$k=$v"
+        "npm"
     }
-}
-[System.IO.File]::WriteAllText($envPath, $envText, [System.Text.UTF8Encoding]::new($false))
-Write-Ok "File backend-laravel/.env berhasil dikonfigurasi."
+    Write-Ok "Node.js siap ($(node -v)) & npm ($(& $npmExe -v))."
 
-Write-Host "    Menjalankan composer install..." -ForegroundColor White
-if (Test-Path $composerPhar) {
-    & $phpExe $composerPhar install --no-interaction --prefer-dist
-} else {
-    & composer install --no-interaction --prefer-dist
-}
-if ($LASTEXITCODE -ne 0) { throw "composer install gagal." }
+    # 5. MariaDB / MySQL Server (dengan tunggu 30 detik, Automatic startup, & fallback SQLite)
+    Write-Step "[5/8] Memeriksa Database MariaDB / MySQL (Port 3306)..."
+    $defaultDbPass = "cbtpassword123"
+    $dbMode = "mysql"
+    $workingDbPass = ""
+    $mysqlExe = $null
 
-if ($envText -notmatch '(?m)^APP_KEY=base64:') {
-    & $phpExe artisan key:generate --force
-}
+    $port3306Open = Test-TcpPort "127.0.0.1" 3306 1000
+    if (-not $port3306Open) {
+        $dbSvc = Get-Service -ErrorAction SilentlyContinue | Where-Object { $_.Name -match "^(MariaDB|MySQL)" } | Select-Object -First 1
+        if ($dbSvc) {
+            Write-Host "    Menyalakan service $($dbSvc.Name)..." -ForegroundColor White
+            Set-Service -Name $dbSvc.Name -StartupType Automatic -ErrorAction SilentlyContinue
+            Start-Service -Name $dbSvc.Name -ErrorAction SilentlyContinue
+            $port3306Open = Wait-TcpPort "127.0.0.1" 3306 25
+        }
+    }
 
-& $phpExe artisan storage:link --force 2>$null | Out-Null
+    if (-not $port3306Open) {
+        Install-WingetPkg "MariaDB.Server" "MariaDB Server" "SERVICENAME=MariaDB PASSWORD=$defaultDbPass PORT=3306 UTF8=1 /qn /norestart" | Out-Null
+        $dbSvc = Get-Service -ErrorAction SilentlyContinue | Where-Object { $_.Name -match "^(MariaDB|MySQL)" } | Select-Object -First 1
+        if ($dbSvc) {
+            Set-Service -Name $dbSvc.Name -StartupType Automatic -ErrorAction SilentlyContinue
+            if ($dbSvc.Status -ne "Running") {
+                Start-Service -Name $dbSvc.Name -ErrorAction SilentlyContinue
+            }
+        }
+        Write-Host "    Menunggu MariaDB siap di port 3306 (maks 30 detik)..." -ForegroundColor White
+        $port3306Open = Wait-TcpPort "127.0.0.1" 3306 30
+    }
 
-Write-Host "    Menjalankan migrasi database & data demo..." -ForegroundColor White
-& $phpExe artisan migrate:fresh --seed --force
-if ($LASTEXITCODE -ne 0) { throw "php artisan migrate:fresh --seed gagal." }
+    if ($port3306Open) {
+        $mysqlExe = Find-MysqlClientExe
+    }
 
-& $phpExe artisan db:seed --class=CbtDemoExamSeeder --force
-if ($LASTEXITCODE -ne 0) { throw "CbtDemoExamSeeder gagal." }
+    if ($port3306Open -and $mysqlExe) {
+        Write-Ok "MariaDB / MySQL aktif di port 3306 (client: $mysqlExe)."
 
-# Pastikan jadwal ujian demo CBT26X berlaku hari ini
-$syncDateSql = "USE cbt_sekolah; UPDATE exam_schedules SET exam_date = CURDATE(), start_time = '00:00:00', end_time = '23:59:00' WHERE token = 'CBT26X'; UPDATE exam_periods SET start_date = LEAST(start_date, CURDATE()), end_date = GREATEST(end_date, DATE_ADD(CURDATE(), INTERVAL 7 DAY)) WHERE id = 1;"
-if ($workingDbPass -eq "") {
-    & $mysqlExe -h 127.0.0.1 -P 3306 -u root -e $syncDateSql
-} else {
-    & $mysqlExe -h 127.0.0.1 -P 3306 -u root "-p$workingDbPass" -e $syncDateSql
-}
-Write-Ok "Database termigrasi & akun demo siap (Token ujian hari ini: CBT26X)."
+        # Uji koneksi root dengan password kosong maupun defaultDbPass
+        $detectedPass = $null
+        foreach ($candidatePass in @("", $defaultDbPass)) {
+            $global:LASTEXITCODE = 0
+            if ($candidatePass -eq "") {
+                & $mysqlExe -h 127.0.0.1 -P 3306 -u root -e "SELECT 1;" *> $null
+            } else {
+                & $mysqlExe -h 127.0.0.1 -P 3306 -u root "-p$candidatePass" -e "SELECT 1;" *> $null
+            }
+            if ($LASTEXITCODE -eq 0) {
+                $detectedPass = $candidatePass
+                break
+            }
+        }
 
-Write-Host "    Menjalankan npm install & npm run build..." -ForegroundColor White
-& npm install --no-audit --no-fund
-if ($LASTEXITCODE -ne 0) { throw "npm install gagal." }
-& npm run build
-if ($LASTEXITCODE -ne 0) { throw "npm run build gagal." }
-Write-Ok "Aset Tailwind + KaTeX + WYSIWYG berhasil di-build."
+        if ($null -eq $detectedPass) {
+            Write-Warn "Password root MySQL/MariaDB di laptop ini berbeda dari default."
+            $detectedPass = Read-Host "Masukkan password user 'root' MariaDB/MySQL (kosongkan & Enter jika ingin pakai SQLite saja)"
+            if ($detectedPass -eq "") {
+                $dbMode = "sqlite"
+            }
+        }
 
-# 8. Buka Firewall Private (agar HP Android di Wi-Fi sama bisa mengakses) & Jalankan Server
-Write-Step "[8/8] Menyiapkan Firewall LAN & Menjalankan CBT Sekolah..."
+        if ($dbMode -eq "mysql") {
+            $workingDbPass = $detectedPass
+            $createDbSql = "CREATE DATABASE IF NOT EXISTS cbt_sekolah CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+            $global:LASTEXITCODE = 0
+            if ($workingDbPass -eq "") {
+                & $mysqlExe -h 127.0.0.1 -P 3306 -u root -e $createDbSql
+            } else {
+                & $mysqlExe -h 127.0.0.1 -P 3306 -u root "-p$workingDbPass" -e $createDbSql
+            }
+            if ($LASTEXITCODE -ne 0) {
+                Write-Warn "Gagal membuat database di MySQL/MariaDB; beralih ke mode SQLite agar setup tetap sukses!"
+                $dbMode = "sqlite"
+            } else {
+                Write-Ok "Database MySQL 'cbt_sekolah' siap."
+            }
+        }
+    } else {
+        Write-Warn "MariaDB/MySQL belum tersedia di port 3306 -> otomatis menggunakan mode database SQLite lokal (zero-config, 100% fitur tetap jalan!)."
+        $dbMode = "sqlite"
+    }
+
+    # 6. Siapkan Source Code (pakai folder lokal jika sudah ada, atau clone resumable)
+    Write-Step "[6/8] Menyiapkan Source Code CBT Sekolah..."
+    if (Test-Path (Join-Path $ScriptRoot "backend-laravel\artisan")) {
+        $projectDir = $ScriptRoot
+        Write-Ok "Menggunakan folder proyek lokal: $projectDir"
+    } else {
+        $projectDir = if ($InstallDir -ne "") { $InstallDir } else { Join-Path $ScriptRoot "cbt-sekolah" }
+        if (-not (Test-Path (Join-Path $projectDir "backend-laravel\artisan"))) {
+            if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+                throw "Git tidak terpasang dan folder 'backend-laravel' belum ada. Ekstrak ZIP dari GitHub terlebih dahulu lalu jalankan ulang."
+            }
+            # Bersihkan folder setengah jadi jika clone sebelumnya pernah putus di tengah
+            if (Test-Path $projectDir) {
+                Write-Warn "Menghapus folder sisa clone yang tidak lengkap: $projectDir"
+                Remove-Item -Recurse -Force $projectDir
+            }
+            Write-Host "    Cloning repository $RepoUrl ke $projectDir ..." -ForegroundColor White
+            $cloned = Invoke-NativeWithRetry -FilePath "git" -ArgumentList @("-c", "http.schannelCheckRevoke=false", "clone", "-4", $RepoUrl, $projectDir) -MaxAttempts 2 -Label "git clone (IPv4)"
+            if (-not $cloned) {
+                if (Test-Path $projectDir) { Remove-Item -Recurse -Force $projectDir }
+                $cloned = Invoke-NativeWithRetry -FilePath "git" -ArgumentList @("clone", $RepoUrl, $projectDir) -MaxAttempts 2 -Label "git clone"
+            }
+            if (-not $cloned) { throw "Gagal clone repository $RepoUrl. Periksa koneksi internet." }
+        }
+        Write-Ok "Repository siap di $projectDir"
+    }
+
+    $backendDir = Join-Path $projectDir "backend-laravel"
+    Set-Location $backendDir
+
+    # 7. Konfigurasi .env (regex-safe), Composer (retry), Migrasi (idempotent), & Vite Build
+    Write-Step "[7/8] Install Dependensi Laravel, Migrasi Database & Build Frontend..."
+
+    $envPath = Join-Path $backendDir ".env"
+    if (-not (Test-Path $envPath)) {
+        Copy-Item (Join-Path $backendDir ".env.example") $envPath -Force
+    }
+
+    $envText = Get-Content -Raw -Path $envPath
+    if ($null -eq $envText) { $envText = "" }
+
+    $formattedDbPass = if ($workingDbPass -eq "") {
+        ""
+    } else {
+        '"' + $workingDbPass.Replace('\', '\\').Replace('"', '\"') + '"'
+    }
+
+    $envUpdates = [ordered]@{
+        "APP_NAME"         = '"CBT Sekolah"'
+        "APP_ENV"          = "local"
+        "APP_DEBUG"        = "true"
+        "APP_URL"          = "http://127.0.0.1:$Port"
+        "APP_TIMEZONE"     = "Asia/Jakarta"
+        "APP_LOCALE"       = "id"
+        "APP_FAKER_LOCALE" = "id_ID"
+        "SESSION_DRIVER"   = "file"
+        "CACHE_STORE"      = "file"
+        "QUEUE_CONNECTION" = "sync"
+    }
+
+    if ($dbMode -eq "sqlite") {
+        $sqliteFile = Join-Path $backendDir "database\database.sqlite"
+        if (-not (Test-Path $sqliteFile)) { New-Item -ItemType File -Path $sqliteFile -Force | Out-Null }
+        $envUpdates["DB_CONNECTION"] = "sqlite"
+        $envUpdates["DB_DATABASE"] = '"' + $sqliteFile.Replace('\', '/') + '"'
+    } else {
+        $envUpdates["DB_CONNECTION"] = "mysql"
+        $envUpdates["DB_HOST"] = "127.0.0.1"
+        $envUpdates["DB_PORT"] = "3306"
+        $envUpdates["DB_DATABASE"] = "cbt_sekolah"
+        $envUpdates["DB_USERNAME"] = "root"
+        $envUpdates["DB_PASSWORD"] = $formattedDbPass
+    }
+
+    foreach ($k in $envUpdates.Keys) {
+        $v = $envUpdates[$k]
+        $kr = [regex]::Escape($k)
+        $envText = Set-IniOrEnvLine $envText "(?m)^#?\s*$kr=.*$" "$k=$v"
+    }
+    [System.IO.File]::WriteAllText($envPath, $envText, [System.Text.UTF8Encoding]::new($false))
+    Write-Ok "File backend-laravel/.env siap (Mode DB: $dbMode)."
+
+    # Composer install dengan timeout diperpanjang & auto-retry
+    $env:COMPOSER_PROCESS_TIMEOUT = "600"
+    Write-Host "    Menjalankan composer install (mohon tunggu 1-3 menit)..." -ForegroundColor White
+    $composerOk = Invoke-NativeWithRetry -FilePath $phpExe -ArgumentList @($composerPhar, "install", "--no-interaction", "--prefer-dist") -MaxAttempts 3 -DelaySeconds 5 -Label "composer install"
+    if (-not $composerOk) { throw "composer install gagal setelah 3 percobaan. Periksa koneksi internet." }
+
+    if ($envText -notmatch '(?m)^APP_KEY=base64:') {
+        & $phpExe artisan key:generate --force
+        if ($LASTEXITCODE -ne 0) { throw "php artisan key:generate gagal." }
+    }
+
+    & $phpExe artisan storage:link --force *> $null
+
+    # Migrasi & Seeder Idempotent (tidak menghapus data jika sudah pernah terisi!)
+    $hasExistingData = $false
+    if (-not $FreshDatabase) {
+        $checkScript = @'
+<?php
+require 'vendor/autoload.php';
+$app = require 'bootstrap/app.php';
+$app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
 try {
-    $ruleName = "CBT Sekolah Local Server (Port $Port)"
-    if (-not (Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue)) {
-        New-NetFirewallRule -DisplayName $ruleName -Direction Inbound -Protocol TCP -LocalPort $Port -Profile Private -Action Allow | Out-Null
-        Write-Ok "Aturan Windows Firewall (Private LAN port $Port) ditambahkan."
+    echo (Illuminate\Support\Facades\Schema::hasTable('schools') && Illuminate\Support\Facades\DB::table('schools')->count() > 0) ? 'YES' : 'NO';
+} catch (Throwable $e) {
+    echo 'NO';
+}
+'@
+        $checkOut = ($checkScript | & $phpExe 2>$null)
+        if (($checkOut -join '').Trim() -eq "YES") { $hasExistingData = $true }
+    }
+
+    if ($hasExistingData) {
+        Write-Ok "Data database sudah ada sebelumnya -> menjalankan migrasi aman tanpa menghapus data."
+        & $phpExe artisan migrate --force
+        if ($LASTEXITCODE -ne 0) { throw "php artisan migrate gagal." }
+    } else {
+        Write-Host "    Menjalankan migrasi database & data demo..." -ForegroundColor White
+        & $phpExe artisan migrate:fresh --seed --force
+        if ($LASTEXITCODE -ne 0) { throw "php artisan migrate:fresh --seed gagal." }
+
+        & $phpExe artisan db:seed --class=CbtDemoExamSeeder --force
+        if ($LASTEXITCODE -ne 0) { throw "CbtDemoExamSeeder gagal." }
+    }
+
+    # Sinkronkan tanggal jadwal demo CBT26X ke hari ini (bekerja untuk MySQL maupun SQLite!)
+    $syncScript = @'
+<?php
+require 'vendor/autoload.php';
+$app = require 'bootstrap/app.php';
+$app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+$today = date('Y-m-d');
+$nextWeek = date('Y-m-d', strtotime('+7 days'));
+Illuminate\Support\Facades\DB::table('exam_schedules')
+    ->where('token', 'CBT26X')
+    ->update(['exam_date' => $today, 'start_time' => '00:00:00', 'end_time' => '23:59:00']);
+Illuminate\Support\Facades\DB::table('exam_periods')
+    ->where('id', 1)
+    ->update(['start_date' => $today, 'end_date' => $nextWeek]);
+echo 'SYNC_OK';
+'@
+    $syncOut = ($syncScript | & $phpExe 2>$null)
+    if (($syncOut -join '').Trim() -eq 'SYNC_OK') {
+        Write-Ok "Database siap & jadwal ujian demo CBT26X aktif untuk hari ini ($(Get-Date -Format 'yyyy-MM-dd'))."
+    } else {
+        Write-Warn "Database termigrasi, namun sinkronisasi tanggal CBT26X dilewati (bisa diubah di menu Jadwal Ujian)."
+    }
+
+    Write-Host "    Menjalankan npm install & npm run build..." -ForegroundColor White
+    $npmInstallOk = Invoke-NativeWithRetry -FilePath $npmExe -ArgumentList @("install", "--prefer-offline", "--no-audit", "--no-fund") -MaxAttempts 2 -DelaySeconds 5 -Label "npm install"
+    if (-not $npmInstallOk) { throw "npm install gagal." }
+
+    $npmBuildOk = Invoke-NativeWithRetry -FilePath $npmExe -ArgumentList @("run", "build") -MaxAttempts 2 -DelaySeconds 3 -Label "npm run build"
+    if (-not $npmBuildOk) { throw "npm run build gagal." }
+    Write-Ok "Aset Tailwind + KaTeX + WYSIWYG berhasil di-build."
+
+    # 8. Buka Firewall Private LAN & Jalankan Server
+    Write-Step "[8/8] Menyiapkan Firewall LAN & Menjalankan CBT Sekolah..."
+    try {
+        $ruleName = "CBT Sekolah Local Server (Port $Port)"
+        if (-not (Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue)) {
+            New-NetFirewallRule -DisplayName $ruleName -Direction Inbound -Protocol TCP -LocalPort $Port -Profile Private -Action Allow | Out-Null
+            Write-Ok "Aturan Windows Firewall (Private LAN port $Port) ditambahkan."
+        }
+    } catch {
+        Write-Warn "Lewati konfigurasi Firewall otomatis (tidak wajib untuk akses 127.0.0.1)."
+    }
+
+    Write-Host ""
+    Write-Host "=================================================================" -ForegroundColor Green
+    Write-Host "  SETUP SELESAI 100%! CBT SEKOLAH SIAP DIGUNAKAN!                " -ForegroundColor Green
+    Write-Host "=================================================================" -ForegroundColor Green
+    Write-Host "  Mode Database: $dbMode" -ForegroundColor White
+    Write-Host "  Login Panel  : http://127.0.0.1:$Port/login" -ForegroundColor Yellow
+    Write-Host "  Portal Murid : http://127.0.0.1:$Port/ujian/masuk" -ForegroundColor Yellow
+    Write-Host "  Super Admin  : admin@cbt.local / password" -ForegroundColor White
+    Write-Host "  Admin Sekolah: adminsekolah@cbt.local / password" -ForegroundColor White
+    Write-Host "  Guru / Walkel: guru@cbt.local / password" -ForegroundColor White
+    Write-Host "  Murid Demo   : NISN 12121213 | Token CBT26X" -ForegroundColor White
+    Write-Host ""
+    Write-Host "  Untuk menjalankan lagi lain waktu, cukup klik 2x START_CBT.bat" -ForegroundColor Cyan
+    Write-Host "=================================================================" -ForegroundColor Green
+
+    if (-not $SkipRun) {
+        Set-Location $projectDir
+        & (Join-Path $projectDir "start-dev.ps1") -Port $Port -NoBrowser
+        Start-Sleep -Seconds 3
+        Start-Process "http://127.0.0.1:$Port/login"
     }
 } catch {
-    Write-Warn "Lewati konfigurasi Firewall otomatis (tidak wajib untuk akses 127.0.0.1)."
+    Write-Host ""
+    Write-Host "=================================================================" -ForegroundColor Red
+    Write-Host "  [GAGAL] Setup terhenti karena error berikut:" -ForegroundColor Red
+    Write-Host "  $($_.Exception.Message)" -ForegroundColor Yellow
+    Write-Host "  Detail lengkap tersimpan di: $LogPath" -ForegroundColor White
+    Write-Host "  Tips: Anda aman menjalankan ulang SETUP_WINDOWS11.bat untuk melanjutkan." -ForegroundColor Cyan
+    Write-Host "=================================================================" -ForegroundColor Red
+    try { Stop-Transcript | Out-Null } catch {}
+    exit 1
 }
 
-Write-Host ""
-Write-Host "=================================================================" -ForegroundColor Green
-Write-Host "  SETUP SELESAI 100%! CBT SEKOLAH SIAP DIGUNAKAN!                " -ForegroundColor Green
-Write-Host "=================================================================" -ForegroundColor Green
-Write-Host "  Login Panel  : http://127.0.0.1:$Port/login" -ForegroundColor Yellow
-Write-Host "  Portal Murid : http://127.0.0.1:$Port/ujian/masuk" -ForegroundColor Yellow
-Write-Host "  Super Admin  : admin@cbt.local / password" -ForegroundColor White
-Write-Host "  Admin Sekolah: adminsekolah@cbt.local / password" -ForegroundColor White
-Write-Host "  Guru / Walkel: guru@cbt.local / password" -ForegroundColor White
-Write-Host "  Murid Demo   : NISN 12121213 | Token CBT26X" -ForegroundColor White
-Write-Host ""
-Write-Host "  Untuk menjalankan lagi lain waktu, cukup klik 2x START_CBT.bat" -ForegroundColor Cyan
-Write-Host "=================================================================" -ForegroundColor Green
-
-if (-not $SkipRun) {
-    Set-Location $projectDir
-    & (Join-Path $projectDir "start-dev.ps1")
-    Start-Sleep -Seconds 3
-    Start-Process "http://127.0.0.1:$Port/login"
-}
+try { Stop-Transcript | Out-Null } catch {}
+exit 0
