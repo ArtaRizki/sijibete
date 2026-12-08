@@ -4,6 +4,7 @@ namespace App\Livewire\Teacher;
 
 use App\Exports\StudentsTemplateExport;
 use App\Imports\StudentsImport;
+use App\Models\AcademicYear;
 use App\Models\SchoolClass;
 use App\Models\Student;
 use App\Models\StudentClassEnrollment;
@@ -22,9 +23,13 @@ class HomeroomStudentsIndex extends Component
 
     public ?int $selectedClassId = null;
     public bool $showForm = false;
+    public bool $showClassForm = false;
     public bool $showImportForm = false;
     public ?int $editingId = null;
     public string $search = '';
+
+    public string $new_grade_level = '';
+    public string $new_class_name = '';
 
     public string $nisn = '';
     public string $name = '';
@@ -42,18 +47,18 @@ class HomeroomStudentsIndex extends Component
     {
         $classes = $this->getHomeroomClasses();
 
-        if ($classes->isEmpty()) {
-            abort(403, 'Halaman Data Murid hanya dapat diakses oleh Guru yang tercatat sebagai Wali Kelas pada Tahun Ajaran Aktif.');
+        if ($classes->isNotEmpty()) {
+            $ownClass = $classes->firstWhere('homeroom_teacher_id', auth()->id());
+            $this->selectedClassId = ($ownClass ?? $classes->first())->id;
         }
-
-        $this->selectedClassId = $classes->first()->id;
     }
 
     protected function getHomeroomClasses()
     {
         return SchoolClass::query()
             ->with('academicYear')
-            ->where('homeroom_teacher_id', auth()->id())
+            ->withCount('enrollments')
+            ->where('school_id', auth()->user()->school_id)
             ->whereHas('academicYear', fn ($q) => $q->where('is_active', true))
             ->orderBy('grade_level')
             ->orderBy('name')
@@ -65,9 +70,66 @@ class HomeroomStudentsIndex extends Component
         return SchoolClass::query()
             ->with('academicYear')
             ->where('id', $this->selectedClassId)
-            ->where('homeroom_teacher_id', auth()->id())
+            ->where('school_id', auth()->user()->school_id)
             ->whereHas('academicYear', fn ($q) => $q->where('is_active', true))
             ->firstOrFail();
+    }
+
+    public function toggleClassForm(): void
+    {
+        $this->resetValidation();
+        $this->new_grade_level = '';
+        $this->new_class_name = '';
+        $this->showForm = false;
+        $this->showImportForm = false;
+        $this->showClassForm = ! $this->showClassForm;
+    }
+
+    public function createClass(): void
+    {
+        $user = auth()->user();
+
+        $validated = $this->validate([
+            'new_grade_level' => ['required', 'string', 'max:20'],
+            'new_class_name' => ['nullable', 'string', 'max:30'],
+        ], [
+            'new_grade_level.required' => 'Tingkat kelas wajib diisi (contoh: 1, 2, 4, VII).',
+        ]);
+
+        $academicYear = AcademicYear::query()
+            ->where('school_id', $user->school_id)
+            ->orderByDesc('is_active')
+            ->first();
+
+        if (! $academicYear) {
+            $academicYear = AcademicYear::query()->create([
+                'school_id' => $user->school_id,
+                'name' => now()->year . '/' . (now()->year + 1),
+                'semester' => now()->month >= 7 ? 'ganjil' : 'genap',
+                'is_active' => true,
+            ]);
+        }
+
+        $grade = trim($validated['new_grade_level']);
+        $rombel = trim((string) ($validated['new_class_name'] ?? '')) ?: null;
+
+        $schoolClass = SchoolClass::query()->firstOrCreate(
+            [
+                'school_id' => $user->school_id,
+                'academic_year_id' => $academicYear->id,
+                'grade_level' => $grade,
+                'name' => $rombel,
+            ],
+            [
+                'homeroom_teacher_id' => $user->id,
+            ]
+        );
+
+        $this->selectedClassId = $schoolClass->id;
+        $this->showClassForm = false;
+        $this->reset(['new_grade_level', 'new_class_name']);
+        $this->resetPage();
+        session()->flash('success', "Kelas {$schoolClass->full_name} siap digunakan. Silakan tambahkan murid.");
     }
 
     public function updatingSearch(): void
@@ -128,8 +190,8 @@ class HomeroomStudentsIndex extends Component
             'name' => ['required', 'string', 'max:255'],
             'gender' => ['required', Rule::in(['L', 'P'])],
         ], [
-            'nisn.required' => 'NISN murid wajib diisi.',
-            'nisn.unique' => 'NISN sudah terdaftar di sekolah ini.',
+            'nisn.required' => 'Nomor Absen murid wajib diisi.',
+            'nisn.unique' => 'Nomor Absen sudah terdaftar di sekolah ini.',
             'name.required' => 'Nama murid wajib diisi.',
             'gender.required' => 'Jenis kelamin wajib dipilih.',
         ]);

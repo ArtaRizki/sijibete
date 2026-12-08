@@ -21,7 +21,7 @@
                         <span>Token: <strong class="font-mono tracking-wider">{{ $attempt->examSchedule->token }}</strong></span>
                     </div>
                     <p class="text-sm font-bold mt-0.5 truncate">
-                        {{ $attempt->student->name }} <span class="font-normal text-blue-100">(NISN: {{ $attempt->student->nisn }})</span>
+                        {{ $attempt->student->name }} <span class="font-normal text-blue-100">(No. Absen: {{ $attempt->student->nisn }})</span>
                     </p>
                 </div>
 

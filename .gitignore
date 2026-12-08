@@ -33,6 +33,7 @@ mobile-flutter/macos/Flutter/ephemeral/
 test-recordings/
 deploy-infinityfree/
 setup-windows11.log
+CONVERSATION_EXPORT.md
 *.tar.gz
 *.zip
 

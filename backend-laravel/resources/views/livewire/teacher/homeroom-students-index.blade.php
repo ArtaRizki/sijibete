@@ -24,14 +24,46 @@
         </div>
     </div>
 
-    @if ($homeroomClasses->count() > 1)
-        <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 flex items-center gap-3">
-            <label class="text-xs font-bold text-slate-700">Pilih Kelas Binaan:</label>
-            <select wire:model.live="selectedClassId" class="rounded-xl border border-slate-200 px-3 py-1.5 text-sm">
+    <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-3">
+            <label class="text-xs font-bold text-slate-700">Pilih Kelas:</label>
+            <select wire:model.live="selectedClassId" class="rounded-xl border border-slate-200 px-3 py-1.5 text-sm font-semibold text-[#0F295C]">
                 @foreach ($homeroomClasses as $cls)
-                    <option value="{{ $cls->id }}">{{ $cls->full_name }}</option>
+                    <option value="{{ $cls->id }}">Kelas {{ $cls->full_name }} ({{ $cls->enrollments_count }} murid)</option>
                 @endforeach
             </select>
+        </div>
+        <button type="button" wire:click="toggleClassForm"
+                class="rounded-xl bg-blue-50 hover:bg-blue-100 text-[#1976D2] font-semibold text-xs px-3.5 py-2 transition cursor-pointer">
+            {{ $showClassForm ? 'Tutup Form Kelas' : '+ Tambah Kelas Baru' }}
+        </button>
+    </div>
+
+    @if ($showClassForm)
+        <div class="bg-white rounded-2xl p-6 shadow-sm border border-slate-100">
+            <h2 class="text-base font-bold text-[#0F295C] mb-4">Tambah Master Kelas Baru</h2>
+            <form wire:submit="createClass" class="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">Tingkat / Angka Kelas *</label>
+                    <input type="text" wire:model="new_grade_level" placeholder="Contoh: 1, 2, 3, 4, 5, 6"
+                           class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#1976D2] outline-none">
+                    @error('new_grade_level') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">Nama Rombel (Opsional)</label>
+                    <input type="text" wire:model="new_class_name" placeholder="Contoh: A, B (kosongkan jika tidak ada)"
+                           class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#1976D2] outline-none">
+                    @error('new_class_name') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
+                </div>
+                <div class="flex gap-2">
+                    <button type="submit" class="rounded-xl bg-[#1976D2] hover:bg-[#0D47A1] text-white font-semibold text-sm px-5 py-2.5 cursor-pointer">
+                        Simpan Kelas
+                    </button>
+                    <button type="button" wire:click="toggleClassForm" class="rounded-xl border border-slate-200 text-slate-600 font-semibold text-sm px-4 py-2.5 cursor-pointer">
+                        Batal
+                    </button>
+                </div>
+            </form>
         </div>
     @endif
 
@@ -53,7 +85,7 @@
             <h2 class="text-base font-bold text-slate-800 mb-4">{{ $editingId ? 'Edit Data Murid' : 'Tambah Murid Baru' }}</h2>
             <form wire:submit="save" class="grid grid-cols-1 md:grid-cols-3 gap-4 items-start">
                 <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">NISN *</label>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">Nomor Absen *</label>
                     <input type="text" wire:model="nisn" data-testid="input-student-nisn" placeholder="Contoh: 12121299"
                            class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#1976D2] outline-none">
                     @error('nisn') <p class="text-xs text-red-600 mt-1" data-testid="error-student-nisn">{{ $message }}</p> @enderror
@@ -91,7 +123,7 @@
         <div class="bg-white rounded-2xl p-6 shadow-sm border border-slate-100 space-y-4" data-testid="student-import-card">
             <div>
                 <h2 class="text-base font-bold text-slate-800">Import Murid Massal (.xlsx / .csv)</h2>
-                <p class="text-xs text-slate-500 mt-1">Gunakan kolom header <code>nisn</code>, <code>nama</code>, dan <code>jenis_kelamin</code> (<code>L</code>/<code>P</code>). Baris dengan NISN duplikat di sekolah ini akan ditolak otomatis.</p>
+                <p class="text-xs text-slate-500 mt-1">Gunakan kolom header <code>nomor_absen</code> (atau <code>nisn</code>), <code>nama</code>, dan <code>jenis_kelamin</code> (<code>L</code>/<code>P</code>). Baris dengan Nomor Absen duplikat di sekolah ini akan ditolak otomatis.</p>
             </div>
             <form wire:submit="importExcel" class="flex flex-col sm:flex-row sm:items-end gap-4">
                 <div class="flex-1">
@@ -126,7 +158,7 @@
     <div class="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
         <div class="p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <h2 class="text-base font-bold text-slate-800">Daftar Murid Kelas {{ $currentClass->full_name }}</h2>
-            <input type="text" wire:model.live.debounce.300ms="search" data-testid="input-search-student" placeholder="Cari NISN atau nama murid..."
+            <input type="text" wire:model.live.debounce.300ms="search" data-testid="input-search-student" placeholder="Cari No. Absen atau nama murid..."
                    class="w-full sm:w-72 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2 text-sm focus:bg-white focus:border-[#1976D2] outline-none">
         </div>
 
@@ -134,7 +166,7 @@
             <table class="w-full text-sm text-left">
                 <thead class="bg-slate-50 text-xs uppercase text-slate-500 font-semibold">
                     <tr>
-                        <th class="px-5 py-3.5">NISN</th>
+                        <th class="px-5 py-3.5">No. Absen</th>
                         <th class="px-5 py-3.5">Nama Murid</th>
                         <th class="px-5 py-3.5">Jenis Kelamin</th>
                         <th class="px-5 py-3.5">Status</th>

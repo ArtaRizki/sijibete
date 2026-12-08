@@ -33,7 +33,7 @@
         <div>
             <label class="block text-xs font-semibold text-slate-600 mb-1">Kelas</label>
             <select wire:model.live="classFilter" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm">
-                <option value="">Semua Kelas Binaan</option>
+                <option value="">Semua Kelas</option>
                 @foreach ($accessibleClasses as $c)
                     <option value="{{ $c->id }}">{{ $c->full_name }}</option>
                 @endforeach
@@ -46,7 +46,7 @@
             <table class="w-full text-sm text-left">
                 <thead class="bg-slate-50 text-xs uppercase text-slate-500 font-semibold">
                     <tr>
-                        <th class="px-5 py-3.5">NISN</th>
+                        <th class="px-5 py-3.5">No. Absen</th>
                         <th class="px-5 py-3.5">Nama Murid</th>
                         <th class="px-5 py-3.5">Kelas</th>
                         <th class="px-5 py-3.5">Mata Pelajaran</th>

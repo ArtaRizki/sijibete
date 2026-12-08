@@ -37,7 +37,9 @@ class ExamTokenService
             throw new AuthorizationException('Hanya pengawas jadwal terkait atau Admin Sekolah yang dapat membuat token ujian.');
         }
 
-        $token = $this->generateCode(6);
+        do {
+            $token = $this->generateCode(6);
+        } while (ExamSchedule::query()->where('token', $token)->where('id', '!=', $schedule->id)->exists());
 
         $schedule->update([
             'token' => $token,

@@ -62,7 +62,7 @@ class ExamSessionService
 
             if (! $student) {
                 throw ValidationException::withMessages([
-                    'nisn' => ['NISN tidak ditemukan pada sekolah penyelenggara ujian ini.'],
+                    'nisn' => ['Nomor Absen tidak ditemukan pada sekolah penyelenggara ujian ini.'],
                 ]);
             }
 
@@ -191,6 +191,14 @@ class ExamSessionService
 
             $startedAt = now();
             $expiresAt = $startedAt->copy()->addMinutes($schedule->duration_minutes + $extraMinutes);
+
+            $effectiveWindowEnd = ($specialOverride && $specialOverride->custom_end_at)
+                ? $specialOverride->custom_end_at->copy()->addMinutes($extraMinutes)
+                : Carbon::parse($schedule->exam_date->toDateString() . ' ' . $schedule->end_time)->addMinutes($extraMinutes);
+
+            if ($expiresAt->gt($effectiveWindowEnd)) {
+                $expiresAt = $effectiveWindowEnd;
+            }
 
             $attempt = ExamAttempt::query()->create([
                 'exam_schedule_id' => $schedule->id,

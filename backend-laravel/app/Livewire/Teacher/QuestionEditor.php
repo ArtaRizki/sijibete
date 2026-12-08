@@ -5,8 +5,10 @@ namespace App\Livewire\Teacher;
 use App\Models\Question;
 use App\Models\QuestionAssignment;
 use App\Models\QuestionBlueprint;
+use App\Services\DocxQuestionImporterService;
 use App\Services\ImageUploadService;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
 use Livewire\WithFileUploads;
@@ -41,6 +43,11 @@ class QuestionEditor extends Component
 
     // Preview Modal
     public bool $showPreviewModal = false;
+
+    // Import DOCX Instan
+    public bool $showDocxImport = false;
+    public $docxFile = null;
+    public array $parsedDocxQuestions = [];
 
     public function mount(QuestionAssignment $assignment, QuestionBlueprint $blueprint): void
     {
@@ -155,6 +162,163 @@ class QuestionEditor extends Component
     public function closePreview(): void
     {
         $this->showPreviewModal = false;
+    }
+
+    public function toggleDocxImport(): void
+    {
+        $this->resetValidation();
+        $this->showDocxImport = ! $this->showDocxImport;
+        if (! $this->showDocxImport) {
+            $this->docxFile = null;
+            $this->parsedDocxQuestions = [];
+        }
+    }
+
+    public function downloadSampleDocx(DocxQuestionImporterService $importer)
+    {
+        $path = $importer->generateSampleDocx($this->blueprint->question_type);
+        $fileName = 'contoh-soal-' . $this->blueprint->question_type . '.docx';
+
+        return response()->download($path, $fileName)->deleteFileAfterSend(true);
+    }
+
+    public function previewDocx(DocxQuestionImporterService $importer): void
+    {
+        $this->validate([
+            'docxFile' => ['required', 'file', 'mimes:docx', 'max:10240'],
+        ], [
+            'docxFile.required' => 'Pilih file Word (.docx) terlebih dahulu.',
+            'docxFile.mimes' => 'File harus berformat .docx (Microsoft Word).',
+            'docxFile.max' => 'Ukuran file maksimal 10 MB.',
+        ]);
+
+        $defaultPoints = $this->blueprint->target_count > 0
+            ? round((float) $this->blueprint->weight_score / $this->blueprint->target_count, 2)
+            : 10.0;
+
+        $parsed = $importer->parse(
+            $this->docxFile->getRealPath(),
+            $this->blueprint->question_type,
+            $defaultPoints
+        );
+
+        if (empty($parsed)) {
+            $this->addError('docxFile', 'Tidak ada soal yang terdeteksi. Pastikan soal diawali nomor (1., 2., dst) dan opsi A., B., C., D.');
+
+            return;
+        }
+
+        $this->parsedDocxQuestions = $parsed;
+    }
+
+    public function removeParsedDocxQuestion(int $index): void
+    {
+        unset($this->parsedDocxQuestions[$index]);
+        $this->parsedDocxQuestions = array_values($this->parsedDocxQuestions);
+    }
+
+    public function autoFitDocxPoints(): void
+    {
+        if (empty($this->parsedDocxQuestions)) {
+            return;
+        }
+
+        $usedPoints = (float) Question::query()
+            ->where('blueprint_id', $this->blueprint->id)
+            ->sum('points');
+
+        $remaining = max(0.1, (float) $this->blueprint->weight_score - $usedPoints);
+        $count = count($this->parsedDocxQuestions);
+        $perQuestion = round($remaining / $count, 2);
+
+        foreach ($this->parsedDocxQuestions as $idx => $item) {
+            $this->parsedDocxQuestions[$idx]['points'] = $perQuestion;
+        }
+
+        $this->resetErrorBag('docxImport');
+    }
+
+    public function importParsedDocxQuestions(): void
+    {
+        if (empty($this->parsedDocxQuestions)) {
+            return;
+        }
+
+        $usedPoints = (float) Question::query()
+            ->where('blueprint_id', $this->blueprint->id)
+            ->sum('points');
+
+        $incomingPoints = collect($this->parsedDocxQuestions)->sum(fn ($q) => (float) ($q['points'] ?? 0));
+        $maxWeight = (float) $this->blueprint->weight_score;
+
+        if (($usedPoints + $incomingPoints) > ($maxWeight + 0.01)) {
+            $remaining = round(max(0, $maxWeight - $usedPoints), 2);
+            $this->addError('docxImport', "Total poin ({$incomingPoints}) melebihi sisa bobot blueprint ({$remaining}). Kurangi poin per soal atau hapus sebagian soal sebelum menyimpan.");
+
+            return;
+        }
+
+        $type = $this->blueprint->question_type;
+        $bankId = $this->assignment->question_bank_id;
+
+        DB::transaction(function () use ($type, $bankId): void {
+            foreach ($this->parsedDocxQuestions as $item) {
+                $optionsJson = null;
+                $answerKeyJson = [];
+
+                if (in_array($type, ['pg', 'pg_kompleks'], true)) {
+                    $optionsJson = array_values(array_map(fn ($opt) => [
+                        'id' => $opt['id'],
+                        'text' => trim((string) ($opt['text'] ?? '')),
+                        'image_url' => $opt['image_url'] ?? null,
+                    ], (array) ($item['options'] ?? [])));
+
+                    if ($type === 'pg_kompleks') {
+                        $selected = array_values(array_unique(array_filter((array) ($item['correct_multiple'] ?? []))));
+                        $answerKeyJson = ['correct' => ! empty($selected) ? $selected : [$optionsJson[0]['id'] ?? 'A']];
+                    } else {
+                        $answerKeyJson = ['correct' => (string) ($item['correct_single'] ?? ($optionsJson[0]['id'] ?? 'A'))];
+                    }
+                } elseif ($type === 'essay') {
+                    $answerKeyJson = ['rubric' => trim((string) ($item['essay_rubric'] ?? ''))];
+                }
+
+                $html = '';
+                $plainLines = preg_split("/\r\n|\n|\r/", trim((string) ($item['question_text'] ?? ''))) ?: [];
+                foreach ($plainLines as $line) {
+                    $line = trim($line);
+                    if ($line !== '') {
+                        $html .= '<p>' . e($line) . '</p>';
+                    }
+                }
+                foreach ((array) ($item['question_images'] ?? []) as $imgPath) {
+                    $html .= '<p><img src="/storage/' . e($imgPath) . '" alt="Gambar Soal" class="mt-2 max-h-72 rounded-xl border" data-relative-path="' . e($imgPath) . '" /></p>';
+                }
+                if ($html === '') {
+                    $html = (string) ($item['question_html'] ?? '<p>-</p>');
+                }
+
+                Question::query()->create([
+                    'question_bank_id' => $bankId,
+                    'blueprint_id' => $this->blueprint->id,
+                    'question_type' => $type,
+                    'question_text' => $html,
+                    'options_json' => $optionsJson,
+                    'answer_key_json' => $answerKeyJson,
+                    'points' => round((float) ($item['points'] ?? 10), 2),
+                    'is_active' => true,
+                ]);
+            }
+        });
+
+        Cache::forget("exam_bank_{$bankId}_questions");
+
+        $count = count($this->parsedDocxQuestions);
+        $this->parsedDocxQuestions = [];
+        $this->docxFile = null;
+        $this->showDocxImport = false;
+
+        session()->flash('success', "{$count} butir soal dari dokumen Word (.docx) berhasil diimpor secara instan.");
     }
 
     public function saveQuestion(ImageUploadService $imageService): void

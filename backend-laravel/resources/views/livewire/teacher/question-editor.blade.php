@@ -11,6 +11,10 @@
             </p>
         </div>
         <div class="flex flex-wrap gap-2">
+            <button type="button" wire:click="toggleDocxImport" data-testid="btn-toggle-docx-import"
+                    class="rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-sm px-4 py-2.5 shadow-sm cursor-pointer">
+                {{ $showDocxImport ? 'Tutup Import Word' : 'Import Instan (.docx)' }}
+            </button>
             <button type="button" wire:click="openPreview" data-testid="btn-preview-student"
                     class="rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-900 font-bold text-sm px-4 py-2.5 shadow-sm cursor-pointer">
                 Preview Tampilan Murid
@@ -24,6 +28,114 @@
     @if (session()->has('success'))
         <div class="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-sm text-emerald-700 font-medium" data-testid="flash-success">
             {{ session('success') }}
+        </div>
+    @endif
+
+    @if ($showDocxImport)
+        <div class="bg-white rounded-2xl p-6 shadow-sm border border-emerald-200 space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div>
+                    <h2 class="text-base font-bold text-[#0F295C]">Import Soal Instan dari Dokumen Word (.docx)</h2>
+                    <p class="text-xs text-slate-500 mt-0.5">
+                        Format otomatis membaca nomor soal (<code>1.</code>, <code>2.</code>), opsi (<code>A.</code>–<code>D.</code>), kunci jawaban (<code>Kunci: A</code> / <code>Kunci: A, C</code>), rubrik uraian (<code>Rubrik: ...</code>), dan gambar di dalam dokumen.
+                    </p>
+                </div>
+                <button type="button" wire:click="downloadSampleDocx"
+                        class="shrink-0 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs px-3.5 py-2 cursor-pointer">
+                    Download Contoh Format (.docx)
+                </button>
+            </div>
+
+            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                <input type="file" wire:model="docxFile" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                       class="flex-1 rounded-xl border border-slate-200 px-3 py-2 text-xs">
+                <button type="button" wire:click="previewDocx" wire:loading.attr="disabled" wire:target="docxFile,previewDocx"
+                        class="rounded-xl bg-[#1976D2] hover:bg-[#0D47A1] text-white font-semibold text-xs px-4 py-2.5 cursor-pointer">
+                    <span wire:loading.remove wire:target="docxFile,previewDocx">Konversi &amp; Pratinjau Soal</span>
+                    <span wire:loading wire:target="docxFile,previewDocx">Memproses .docx...</span>
+                </button>
+            </div>
+            @error('docxFile') <p class="text-xs text-red-600">{{ $message }}</p> @enderror
+            @error('docxImport')
+                <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs text-red-700 font-semibold">
+                    <span>{{ $message }}</span>
+                    <button type="button" wire:click="autoFitDocxPoints" class="rounded-lg bg-[#1976D2] hover:bg-[#0D47A1] text-white px-3 py-1 font-semibold cursor-pointer">
+                        Sesuaikan Poin Otomatis ke Sisa Bobot
+                    </button>
+                </div>
+            @enderror
+
+            @if (! empty($parsedDocxQuestions))
+                <div class="border-t border-slate-100 pt-4 space-y-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <p class="text-xs font-bold text-slate-700">
+                            Terdeteksi {{ count($parsedDocxQuestions) }} butir soal siap simpan:
+                        </p>
+                        <button type="button" wire:click="importParsedDocxQuestions"
+                                class="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-4 py-2 cursor-pointer">
+                            Simpan Semua ({{ count($parsedDocxQuestions) }} Soal) ke Bank Soal
+                        </button>
+                    </div>
+
+                    <div class="max-h-96 overflow-y-auto space-y-3 pr-1">
+                        @foreach ($parsedDocxQuestions as $qIdx => $pq)
+                            <div class="rounded-xl border border-slate-200 p-4 space-y-2 bg-slate-50/50">
+                                <div class="flex items-center justify-between gap-2">
+                                    <div class="flex items-center gap-2">
+                                        <span class="inline-flex rounded-full bg-[#0F295C] text-white px-2.5 py-0.5 text-xs font-bold">Soal #{{ $qIdx + 1 }}</span>
+                                        <label class="text-xs text-slate-600 flex items-center gap-1">
+                                            Poin:
+                                            <input type="number" step="0.5" min="0.1" wire:model="parsedDocxQuestions.{{ $qIdx }}.points"
+                                                   class="w-16 rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-xs font-semibold">
+                                        </label>
+                                    </div>
+                                    <button type="button" wire:click="removeParsedDocxQuestion({{ $qIdx }})"
+                                            class="text-xs text-red-600 hover:underline font-semibold cursor-pointer">
+                                        Hapus
+                                    </button>
+                                </div>
+
+                                <div class="space-y-2">
+                                    <textarea rows="2" wire:model="parsedDocxQuestions.{{ $qIdx }}.question_text"
+                                              class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800"></textarea>
+                                    @if (! empty($pq['question_images']))
+                                        <div class="flex flex-wrap gap-2">
+                                            @foreach ($pq['question_images'] as $imgPath)
+                                                <img src="/storage/{{ $imgPath }}" alt="Gambar Soal" class="max-h-36 rounded-lg border bg-white">
+                                            @endforeach
+                                        </div>
+                                    @endif
+                                </div>
+
+                                @if (in_array($blueprint->question_type, ['pg', 'pg_kompleks']) && ! empty($pq['options']))
+                                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                                        @foreach ($pq['options'] as $oIdx => $opt)
+                                            <div class="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs flex items-center gap-2">
+                                                @if ($blueprint->question_type === 'pg')
+                                                    <input type="radio" wire:model="parsedDocxQuestions.{{ $qIdx }}.correct_single" value="{{ $opt['id'] }}">
+                                                @else
+                                                    <input type="checkbox" wire:model="parsedDocxQuestions.{{ $qIdx }}.correct_multiple" value="{{ $opt['id'] }}">
+                                                @endif
+                                                <span class="font-bold text-[#0F295C]">{{ $opt['id'] }}.</span>
+                                                <input type="text" wire:model="parsedDocxQuestions.{{ $qIdx }}.options.{{ $oIdx }}.text"
+                                                       class="flex-1 min-w-0 rounded border border-slate-200 px-2 py-1 text-xs">
+                                                @if (! empty($opt['image_url']))
+                                                    <img src="/storage/{{ $opt['image_url'] }}" alt="Opsi {{ $opt['id'] }}" class="h-10 rounded border">
+                                                @endif
+                                            </div>
+                                        @endforeach
+                                    </div>
+                                @elseif ($blueprint->question_type === 'essay')
+                                    <div class="pt-1">
+                                        <input type="text" wire:model="parsedDocxQuestions.{{ $qIdx }}.essay_rubric" placeholder="Rubrik penilaian..."
+                                               class="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs">
+                                    </div>
+                                @endif
+                            </div>
+                        @endforeach
+                    </div>
+                </div>
+            @endif
         </div>
     @endif
 
@@ -153,6 +265,15 @@
                                class="w-full rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs">
                         <p class="text-[11px] text-slate-400 mt-1">Ukuran otomatis diperkecil agar cepat dibuka saat ujian.</p>
                         @error('question_image') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
+                        @if ($question_image)
+                            <div class="mt-2">
+                                <img src="{{ $question_image->temporaryUrl() }}" alt="Preview Gambar Soal" class="max-h-36 rounded-xl border border-slate-200 object-contain">
+                            </div>
+                        @elseif ($existing_question_image)
+                            <div class="mt-2">
+                                <img src="/storage/{{ $existing_question_image }}" alt="Gambar Soal Tersimpan" class="max-h-36 rounded-xl border border-slate-200 object-contain">
+                            </div>
+                        @endif
                     </div>
                 </div>
             </div>
@@ -486,18 +607,29 @@
 
                 <div class="p-6 space-y-5" x-data="{ previewPairs: {}, activeLeft: null }" x-init="$nextTick(() => window.renderCbtMath && window.renderCbtMath($el))">
                     <div class="text-sm text-slate-800 leading-relaxed border-b border-slate-100 pb-4 cbt-rich-content">
-                        {!! $question_text ?: '<em class=\'text-slate-400\'>(Belum ada teks soal yang ditulis)</em>' !!}
+                        {!! $question_text ?: '<em class=\'text-slate-400\'>(Belum ada teks soal yang ditulis — isi pertanyaan & opsi pada form editor terlebih dahulu)</em>' !!}
+                        @if ($question_image)
+                            <div class="mt-3">
+                                <img src="{{ $question_image->temporaryUrl() }}" alt="Preview Gambar Soal" class="max-h-72 rounded-xl border border-slate-200">
+                            </div>
+                        @elseif ($existing_question_image && ! str_contains((string) $question_text, $existing_question_image))
+                            <div class="mt-3">
+                                <img src="/storage/{{ $existing_question_image }}" alt="Gambar Soal" class="max-h-72 rounded-xl border border-slate-200">
+                            </div>
+                        @endif
                     </div>
 
                     @if (in_array($blueprint->question_type, ['pg', 'benar_salah']))
                         <div class="space-y-2.5">
-                            @foreach ($options as $opt)
+                            @foreach ($options as $idx => $opt)
                                 <label class="flex items-start gap-3 rounded-xl border border-slate-200 p-3 hover:border-[#1976D2] cursor-pointer">
                                     <input type="radio" name="preview_single" class="mt-1 text-[#1976D2]">
                                     <div class="text-sm">
                                         <span class="font-bold text-[#0F295C] mr-1">{{ $opt['id'] }}.</span>
                                         <span>{!! $opt['text'] ?: '...' !!}</span>
-                                        @if (! empty($opt['image_url']))
+                                        @if (isset($optionImages[$idx]) && $optionImages[$idx])
+                                            <img src="{{ $optionImages[$idx]->temporaryUrl() }}" alt="Opsi {{ $opt['id'] }}" class="mt-2 max-h-40 rounded-lg border">
+                                        @elseif (! empty($opt['image_url']))
                                             <img src="/storage/{{ $opt['image_url'] }}" alt="Opsi {{ $opt['id'] }}" class="mt-2 max-h-40 rounded-lg border">
                                         @endif
                                     </div>
@@ -506,12 +638,17 @@
                         </div>
                     @elseif ($blueprint->question_type === 'pg_kompleks')
                         <div class="space-y-2.5">
-                            @foreach ($options as $opt)
+                            @foreach ($options as $idx => $opt)
                                 <label class="flex items-start gap-3 rounded-xl border border-slate-200 p-3 hover:border-[#1976D2] cursor-pointer">
                                     <input type="checkbox" class="mt-1 rounded text-[#1976D2]">
                                     <div class="text-sm">
                                         <span class="font-bold text-[#0F295C] mr-1">{{ $opt['id'] }}.</span>
                                         <span>{!! $opt['text'] ?: '...' !!}</span>
+                                        @if (isset($optionImages[$idx]) && $optionImages[$idx])
+                                            <img src="{{ $optionImages[$idx]->temporaryUrl() }}" alt="Opsi {{ $opt['id'] }}" class="mt-2 max-h-40 rounded-lg border">
+                                        @elseif (! empty($opt['image_url']))
+                                            <img src="/storage/{{ $opt['image_url'] }}" alt="Opsi {{ $opt['id'] }}" class="mt-2 max-h-40 rounded-lg border">
+                                        @endif
                                     </div>
                                 </label>
                             @endforeach

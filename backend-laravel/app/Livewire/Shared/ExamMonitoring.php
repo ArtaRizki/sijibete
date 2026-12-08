@@ -6,10 +6,13 @@ use App\Models\CheatLog;
 use App\Models\ExamAttempt;
 use App\Models\ExamSchedule;
 use App\Models\ExamScheduleOverride;
+use App\Models\Question;
 use App\Models\Student;
+use App\Models\StudentAnswer;
 use App\Models\StudentClassEnrollment;
 use App\Services\ExamSessionService;
 use App\Services\ExamTokenService;
+use App\Services\GradingService;
 use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
@@ -23,6 +26,10 @@ class ExamMonitoring extends Component
 
     // Modal Maafkan / Buka Blokir
     public ?int $cheatModalAttemptId = null;
+
+    // Modal Detail Jawaban & Koreksi Uraian
+    public ?int $detailModalAttemptId = null;
+    public array $essayScores = [];
 
     // Modal Tambah Waktu / Susulan
     public ?int $overrideModalScheduleId = null;
@@ -228,6 +235,78 @@ class ExamMonitoring extends Component
         session()->flash('success', "Sesi ujian {$attempt->student?->name} berhasil dipaksa selesai dan nilainya dihitung.");
     }
 
+    public function openDetailModal(int $attemptId): void
+    {
+        $attempt = $this->findScopedAttempt($attemptId);
+        $attempt->load(['answers.question', 'answers.grader']);
+
+        $this->essayScores = [];
+        foreach ($attempt->answers as $ans) {
+            if ($ans->question?->question_type === 'essay') {
+                $this->essayScores[$ans->id] = $ans->graded_by !== null
+                    ? rtrim(rtrim((string) $ans->score_awarded, '0'), '.')
+                    : '';
+            }
+        }
+
+        $this->detailModalAttemptId = $attempt->id;
+    }
+
+    public function closeDetailModal(): void
+    {
+        $this->detailModalAttemptId = null;
+        $this->essayScores = [];
+        $this->resetErrorBag();
+    }
+
+    public function saveEssayScore(int $answerId, GradingService $gradingService): void
+    {
+        if (! $this->detailModalAttemptId) {
+            return;
+        }
+
+        $attempt = $this->findScopedAttempt($this->detailModalAttemptId);
+        $answer = StudentAnswer::query()
+            ->with(['examAttempt', 'question'])
+            ->where('exam_attempt_id', $attempt->id)
+            ->whereHas('question', fn ($q) => $q->where('question_type', 'essay'))
+            ->findOrFail($answerId);
+
+        $maxPoints = (float) ($answer->question?->points ?? 100);
+        $rawVal = $this->essayScores[$answerId] ?? null;
+
+        if ($rawVal === null || $rawVal === '' || ! is_numeric($rawVal)) {
+            $this->addError("essayScores.{$answerId}", 'Skor wajib berupa angka.');
+
+            return;
+        }
+
+        $numericScore = (float) $rawVal;
+        if ($numericScore < 0 || $numericScore > $maxPoints) {
+            $this->addError("essayScores.{$answerId}", "Skor harus antara 0 hingga {$maxPoints}.");
+
+            return;
+        }
+
+        $answer->update([
+            'score_awarded' => round($numericScore, 2),
+            'is_correct' => $numericScore >= ($maxPoints * 0.5),
+            'graded_by' => auth()->id(),
+        ]);
+
+        $updatedAttempt = $gradingService->recalculateAttempt($answer->examAttempt);
+
+        session()->flash(
+            'success',
+            sprintf(
+                'Skor uraian tersimpan (%s / %s). Nilai total diperbarui menjadi %s.',
+                number_format($numericScore, 1),
+                number_format($maxPoints, 1),
+                number_format((float) $updatedAttempt->total_score, 2)
+            )
+        );
+    }
+
     public function render()
     {
         app(ExamSessionService::class)->closeExpiredAttempts();
@@ -277,6 +356,31 @@ class ExamMonitoring extends Component
             ? ExamAttempt::query()->with(['student', 'cheatLogs'])->find($this->cheatModalAttemptId)
             : null;
 
+        $detailModalAttempt = null;
+        $detailItems = collect();
+        if ($this->detailModalAttemptId) {
+            $detailModalAttempt = ExamAttempt::query()
+                ->with(['student', 'examSchedule.subject', 'examSchedule.schoolClass', 'answers.question', 'answers.grader'])
+                ->find($this->detailModalAttemptId);
+
+            if ($detailModalAttempt) {
+                $orderIds = array_values(array_filter((array) $detailModalAttempt->question_order_json));
+                $questionsMap = Question::query()->whereIn('id', $orderIds)->get()->keyBy('id');
+                $answersMap = $detailModalAttempt->answers->keyBy('question_id');
+
+                foreach ($orderIds as $index => $qId) {
+                    $q = $questionsMap->get($qId);
+                    if ($q) {
+                        $detailItems->push([
+                            'number' => $index + 1,
+                            'question' => $q,
+                            'answer' => $answersMap->get($qId),
+                        ]);
+                    }
+                }
+            }
+        }
+
         return view('livewire.shared.exam-monitoring', [
             'schedules' => $schedules,
             'selectedSchedule' => $selectedSchedule,
@@ -287,6 +391,8 @@ class ExamMonitoring extends Component
             'submittedCount' => $submittedCount,
             'problematicCount' => $problematicCount,
             'cheatModalAttempt' => $cheatModalAttempt,
+            'detailModalAttempt' => $detailModalAttempt,
+            'detailItems' => $detailItems,
         ])->layoutData([
             'title' => 'Monitoring Ujian',
             'breadcrumb' => 'Monitoring Ujian',

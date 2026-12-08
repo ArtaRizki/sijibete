@@ -59,7 +59,7 @@
                             </td>
                             <td class="px-5 py-3.5">
                                 <p class="font-semibold text-slate-800">{{ $attempt->student?->name ?? '-' }}</p>
-                                <p class="text-xs text-slate-500">NISN: {{ $attempt->student?->nisn ?? '-' }}</p>
+                                <p class="text-xs text-slate-500">No. Absen: {{ $attempt->student?->nisn ?? '-' }}</p>
                             </td>
                             <td class="px-5 py-3.5 text-xs font-semibold">{{ $attempt->status }}</td>
                             <td class="px-5 py-3.5 text-right font-bold text-slate-800">

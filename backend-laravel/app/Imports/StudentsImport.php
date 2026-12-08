@@ -28,7 +28,7 @@ class StudentsImport implements ToCollection, WithHeadingRow
 
         foreach ($rows as $index => $row) {
             $rowNumber = $index + 2; // Baris 1 adalah header
-            $nisn = trim((string) ($row['nisn'] ?? ''));
+            $nisn = trim((string) ($row['nomor_absen'] ?? $row['no_absen'] ?? $row['nisn'] ?? ''));
             $name = trim((string) ($row['nama'] ?? $row['name'] ?? ''));
             $genderRaw = strtoupper(trim((string) ($row['jenis_kelamin'] ?? $row['gender'] ?? '')));
 
@@ -38,12 +38,12 @@ class StudentsImport implements ToCollection, WithHeadingRow
             }
 
             if ($nisn === '') {
-                $this->rowErrors[] = "Baris {$rowNumber}: NISN wajib diisi.";
+                $this->rowErrors[] = "Baris {$rowNumber}: Nomor Absen wajib diisi.";
                 continue;
             }
 
             if ($name === '') {
-                $this->rowErrors[] = "Baris {$rowNumber} (NISN {$nisn}): Nama murid wajib diisi.";
+                $this->rowErrors[] = "Baris {$rowNumber} (No. Absen {$nisn}): Nama murid wajib diisi.";
                 continue;
             }
 
@@ -54,13 +54,13 @@ class StudentsImport implements ToCollection, WithHeadingRow
                 } elseif (in_array($genderRaw, ['P', 'PEREMPUAN', 'F'], true)) {
                     $gender = 'P';
                 } else {
-                    $this->rowErrors[] = "Baris {$rowNumber} (NISN {$nisn}): Jenis kelamin harus L atau P.";
+                    $this->rowErrors[] = "Baris {$rowNumber} (No. Absen {$nisn}): Jenis kelamin harus L atau P.";
                     continue;
                 }
             }
 
             if (in_array($nisn, $seenNisns, true)) {
-                $this->rowErrors[] = "Baris {$rowNumber}: NISN {$nisn} duplikat di dalam file Excel.";
+                $this->rowErrors[] = "Baris {$rowNumber}: Nomor Absen {$nisn} duplikat di dalam file Excel.";
                 continue;
             }
 
@@ -72,7 +72,7 @@ class StudentsImport implements ToCollection, WithHeadingRow
                 ->exists();
 
             if ($exists) {
-                $this->rowErrors[] = "Baris {$rowNumber}: NISN {$nisn} sudah terdaftar di sekolah ini.";
+                $this->rowErrors[] = "Baris {$rowNumber}: Nomor Absen {$nisn} sudah terdaftar di sekolah ini.";
                 continue;
             }
 

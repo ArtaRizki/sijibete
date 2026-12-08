@@ -11,7 +11,7 @@
         <div class="cbt-hero-gradient text-white p-6">
             <p class="text-xs uppercase tracking-widest text-blue-100 font-semibold">Portal Peserta Ujian</p>
             <h1 class="text-2xl font-bold mt-1">Masuk Ujian CBT Sekolah</h1>
-            <p class="text-sm text-blue-100 mt-1">Masukkan NISN dan Token Ujian 6 karakter dari Pengawas.</p>
+            <p class="text-sm text-blue-100 mt-1">Masukkan Nomor Absen dan Token Ujian 6 karakter dari Pengawas.</p>
         </div>
         <div class="p-6 space-y-4">
             <div class="rounded-xl bg-amber-50 border border-amber-200 p-4 text-sm text-amber-800">

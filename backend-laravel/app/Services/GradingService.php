@@ -86,13 +86,14 @@ class GradingService
     }
 
     /**
-     * Hitung ulang seluruh jawaban & skor total pada satu ExamAttempt.
+     * Hitung ulang seluruh jawaban & skor total pada satu ExamAttempt
+     * dengan rumus: (Skor yang Didapat / Skor Maksimum) x 100.
      */
     public function recalculateAttempt(ExamAttempt $attempt): ExamAttempt
     {
         $attempt->load(['examSchedule', 'answers.question.blueprint']);
 
-        $totalScore = 0.0;
+        $earnedScore = 0.0;
 
         foreach ($attempt->answers as $answer) {
             if (! $answer->question) {
@@ -100,11 +101,20 @@ class GradingService
             }
 
             $graded = $this->gradeAnswer($answer, $answer->question);
-            $totalScore += (float) $graded->score_awarded;
+            $earnedScore += (float) $graded->score_awarded;
+        }
+
+        $questionIds = array_values(array_filter((array) $attempt->question_order_json));
+        if (! empty($questionIds)) {
+            $maxScore = (float) Question::query()->whereIn('id', $questionIds)->sum('points');
+        } else {
+            $maxScore = (float) $attempt->answers->sum(fn ($a) => (float) ($a->question?->points ?? 0));
         }
 
         $passingGrade = (float) ($attempt->examSchedule?->passing_grade ?? 75);
-        $totalScore = round($totalScore, 2);
+        $totalScore = $maxScore > 0
+            ? round(($earnedScore / $maxScore) * 100, 2)
+            : 0.0;
 
         $attempt->update([
             'total_score' => $totalScore,

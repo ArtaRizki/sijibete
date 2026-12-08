@@ -9,7 +9,7 @@
 </head>
 <body class="min-h-screen bg-[#F4F7FC] flex items-center justify-center p-4 sm:p-6">
     <div class="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {{-- Kartu Kiri: Form NISN & Token --}}
+        {{-- Kartu Kiri: Form Nomor Absen & Token --}}
         <div class="lg:col-span-7 bg-white rounded-3xl shadow-xl shadow-slate-900/10 border border-slate-100 overflow-hidden">
             <div class="cbt-hero-gradient text-white p-7">
                 <div class="flex items-center justify-between">
@@ -17,7 +17,7 @@
                     <a href="{{ route('login') }}" class="text-xs font-semibold text-blue-100 hover:text-white transition">&larr; Kembali ke Login</a>
                 </div>
                 <h1 class="text-2xl sm:text-3xl font-bold mt-4">Masuk Ujian Murid</h1>
-                <p class="text-sm text-blue-100 mt-1">Masukkan NISN dan Token Ujian 6 karakter yang dibagikan oleh Guru Pengawas.</p>
+                <p class="text-sm text-blue-100 mt-1">Masukkan Nomor Absen dan Token Ujian 6 karakter yang dibagikan oleh Guru Pengawas.</p>
             </div>
 
             <div class="p-7">
@@ -36,7 +36,7 @@
                     <input type="hidden" name="device_fingerprint" id="device_fingerprint">
 
                     <div>
-                        <label for="nisn" class="block text-sm font-semibold text-slate-700 mb-1.5">NISN Peserta *</label>
+                        <label for="nisn" class="block text-sm font-semibold text-slate-700 mb-1.5">Nomor Absen Peserta *</label>
                         <input
                             id="nisn"
                             name="nisn"
@@ -44,7 +44,7 @@
                             value="{{ old('nisn') }}"
                             required
                             autofocus
-                            placeholder="Contoh: 12121212"
+                            placeholder="Contoh: 01 atau 12"
                             data-testid="input-exam-nisn"
                             class="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3 text-sm font-mono text-slate-800 focus:bg-white focus:border-[#1976D2] focus:ring-2 focus:ring-[#1976D2]/20 outline-none"
                         >

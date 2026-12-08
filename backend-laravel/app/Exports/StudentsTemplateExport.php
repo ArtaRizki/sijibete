@@ -10,14 +10,14 @@ class StudentsTemplateExport implements FromArray, ShouldAutoSize, WithHeadings
 {
     public function headings(): array
     {
-        return ['nisn', 'nama', 'jenis_kelamin'];
+        return ['nomor_absen', 'nama', 'jenis_kelamin'];
     }
 
     public function array(): array
     {
         return [
-            ['0099110001', 'Contoh Murid Putra', 'L'],
-            ['0099110002', 'Contoh Murid Putri', 'P'],
+            ['01', 'Contoh Murid Putra', 'L'],
+            ['02', 'Contoh Murid Putri', 'P'],
         ];
     }
 }

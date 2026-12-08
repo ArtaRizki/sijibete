@@ -23,7 +23,7 @@
             <div class="bg-white rounded-2xl p-6 shadow-sm border border-slate-100 space-y-4" data-testid="essay-card-{{ $answer->id }}">
                 <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
                     <div>
-                        <p class="font-bold text-slate-800">{{ $answer->examAttempt?->student?->name }} <span class="font-normal text-slate-500">(NISN: {{ $answer->examAttempt?->student?->nisn }})</span></p>
+                        <p class="font-bold text-slate-800">{{ $answer->examAttempt?->student?->name }} <span class="font-normal text-slate-500">(No. Absen: {{ $answer->examAttempt?->student?->nisn }})</span></p>
                         <p class="text-xs text-slate-500">Total Nilai Sesi Saat Ini: <strong>{{ number_format((float) ($answer->examAttempt?->total_score ?? 0), 2) }}</strong> (KKM {{ number_format((float) $schedule->passing_grade, 0) }})</p>
                     </div>
                     <span class="inline-flex rounded-full px-3 py-1 text-xs font-bold {{ $answer->graded_by ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800' }}">

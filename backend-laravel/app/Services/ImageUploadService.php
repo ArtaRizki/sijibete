@@ -23,6 +23,31 @@ class ImageUploadService
             throw new RuntimeException('File gambar tidak ditemukan.');
         }
 
+        return $this->storeQuestionImageFromPath($realPath, $directory);
+    }
+
+    public function storeQuestionImageFromBinary(string $binary, string $directory = 'questions'): string
+    {
+        $tmpPath = tempnam(sys_get_temp_dir(), 'cbt_img_');
+        if ($tmpPath === false) {
+            throw new RuntimeException('Gagal membuat file sementara untuk gambar.');
+        }
+
+        try {
+            file_put_contents($tmpPath, $binary);
+
+            return $this->storeQuestionImageFromPath($tmpPath, $directory);
+        } finally {
+            @unlink($tmpPath);
+        }
+    }
+
+    public function storeQuestionImageFromPath(string $realPath, string $directory = 'questions'): string
+    {
+        if (! is_file($realPath)) {
+            throw new RuntimeException('File gambar tidak ditemukan.');
+        }
+
         $info = @getimagesize($realPath);
         if (! $info) {
             throw new RuntimeException('File bukan gambar yang valid.');

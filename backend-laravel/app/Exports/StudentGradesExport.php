@@ -32,7 +32,7 @@ class StudentGradesExport implements FromCollection, ShouldAutoSize, WithHeading
     public function headings(): array
     {
         return [
-            'NISN',
+            'No. Absen',
             'Nama Murid',
             'Kelas',
             'Periode Ujian',

@@ -199,6 +199,8 @@ erDiagram
         bigint subject_id FK
         varchar grade_level
         varchar title
+        text description
+        text instructions
         bigint created_by FK
     }
 
@@ -319,7 +321,7 @@ erDiagram
 | `academic_years` | `id`, `school_id`, `name`, `semester` (`ganjil`, `genap`), `is_active` | `school_id -> schools.id` | Tahun ajaran per sekolah (hanya 1 aktif per sekolah) |
 | `subjects` | `id`, `school_id`, `code`, `name`, `default_passing_grade` (default `75.00`) | `school_id -> schools.id` | Master mata pelajaran & KKM default |
 | `classes` | `id`, `school_id`, `academic_year_id`, `grade_level` (`I`–`XII`), `name` (nullable), `homeroom_teacher_id` (nullable) | `school_id -> schools.id`, `academic_year_id -> academic_years.id`, `homeroom_teacher_id -> users.id` | Master rombel kelas & penunjukan wali kelas |
-| `students` | `id`, `school_id`, `nisn`, `name`, `gender` (`L`/`P`), `is_active` | `school_id -> schools.id`, UNIQUE `(school_id, nisn)` | Biodata murid (login ujian via NPSN + NISN + Token) |
+| `students` | `id`, `school_id`, `nisn`, `name`, `gender` (`L`/`P`), `is_active` | `school_id -> schools.id`, UNIQUE `(school_id, nisn)` | Biodata murid (di UI tampil sebagai **Nomor Absen / No. Absen**, kolom `nisn` tetap untuk kompatibilitas DB) |
 | `student_class_enrollments` | `id`, `student_id`, `class_id`, `academic_year_id` | `student_id -> students.id`, `class_id -> classes.id`, `academic_year_id -> academic_years.id`, UNIQUE `(student_id, academic_year_id)` | Riwayat penempatan kelas murid per tahun ajaran |
 
 #### Grup B — Periode, Penugasan & Bank Soal
@@ -327,9 +329,9 @@ erDiagram
 | Tabel | Kolom Penting & Tipe | Relasi (FK) & Constraint | Fungsi |
 | --- | --- | --- | --- |
 | `exam_periods` | `id`, `school_id`, `academic_year_id`, `name`, `exam_type` (`formatif`, `pts`, `pas`, `us`), `start_date`, `end_date` | `school_id -> schools.id`, `academic_year_id -> academic_years.id` | Wadah periode ujian (`computed_status`: Akan Datang / Berlangsung / Selesai) |
-| `question_banks` | `id`, `school_id`, `subject_id`, `grade_level`, `title`, `created_by` | `school_id -> schools.id`, `subject_id -> subjects.id`, `created_by -> users.id` | Kumpulan paket soal per mapel & jenjang |
+| `question_banks` | `id`, `school_id`, `subject_id`, `grade_level`, `title`, `description`, `instructions`, `created_by` | `school_id -> schools.id`, `subject_id -> subjects.id`, `created_by -> users.id` | Kumpulan paket soal per mapel & jenjang beserta deskripsi dan instruksi ujian |
 | `question_assignments` | `id`, `exam_period_id`, `teacher_id`, `subject_id`, `class_id`, `question_bank_id` | `exam_period_id -> exam_periods.id`, `teacher_id -> users.id`, `subject_id -> subjects.id`, `class_id -> classes.id`, `question_bank_id -> question_banks.id` | Penugasan guru pembuat soal (memicu notifikasi lonceng ke guru) |
-| `question_blueprints` | `id`, `assignment_id`, `question_type` (`pg`, `pg_kompleks`, `benar_salah`, `menjodohkan`, `essay`), `target_count`, `weight_score`, `scoring_mode` (`exact`, `partial`) | `assignment_id -> question_assignments.id` | Kisi-kisi jumlah soal, bobot (hard cap total <= 100), dan cara penilaian |
+| `question_blueprints` | `id`, `assignment_id`, `question_type` (`pg`, `pg_kompleks`, `benar_salah`, `menjodohkan`, `essay`), `target_count`, `weight_score`, `scoring_mode` (`exact`, `partial`) | `assignment_id -> question_assignments.id` | Kisi-kisi jumlah soal, bobot (hard cap total <= 100), dan cara penilaian (UI Guru difokuskan ke `pg`, `pg_kompleks`, `essay`) |
 | `questions` | `id`, `question_bank_id`, `blueprint_id`, `question_type`, `question_text` (HTML + rumus), `options_json`, `answer_key_json` (hidden), `points`, `is_active` | `question_bank_id -> question_banks.id`, `blueprint_id -> question_blueprints.id` | Butir soal individual beserta opsi, kunci, dan bobot poin |
 
 #### Grup C — Pelaksanaan Ujian, Penilaian & Anti-Cheat
@@ -370,14 +372,14 @@ erDiagram
 flowchart TD
     SA["1. Super Admin\nBuat Sekolah (NPSN) + Admin Sekolah"] --> AS1["2. Admin Sekolah\nSetup Tahun Ajaran Aktif,\nMapel, Data Guru & Kelas (+ Wali Kelas)"]
     AS1 --> WK["3. Wali Kelas\nInput Manual / Import Excel (.xlsx)\nData Murid per Kelas"]
-    AS1 --> AS2["4. Admin Sekolah\nBuat Periode Ujian &\nTugaskan Petugas Pembuat Soal"]
-    AS2 -- "Notifikasi Lonceng" --> G1["5. Guru Pembuat Soal\nSusun Blueprint (Total Bobot <= 100)\n& Buat Butir Soal (WYSIWYG + Rumus Visual)"]
-    G1 --> AS3["6. Admin Sekolah\nBuat Jadwal Ujian\n(Pilih Kelas, Mapel, Bank Soal, Pengawas, KKM)"]
+    AS1 --> AS2["4. Admin / Guru Buat Paket Soal\nPilih Jenis Ujian (PSAS/PSAT/STS),\nMapel, Kelas, Deskripsi & Instruksi"]
+    AS2 -- "Notifikasi Lonceng" --> G1["5. Guru Pembuat Soal\nSusun Blueprint (PG, PG Kompleks, Essay)\n& Input WYSIWYG atau Import Instan (.docx)"]
+    G1 --> AS3["6. Admin / Guru Pengawas\nAtur Jadwal Multi-Mapel per Hari\n(Jam Mulai-Selesai, KKM, Token Unik)"]
     AS3 --> G2["7. Guru Pengawas\nBuka Jadwal Mengawas &\nGenerate Token 6 Karakter"]
-    WK --> M["8. Murid (Web / Flutter Mobile)\nMasuk Ujian (NPSN + NISN + Token)\nKerjakan Soal (Timer Server + Anti-Cheat)"]
+    WK --> M["8. Murid (Web / Flutter Mobile)\nMasuk Ujian (No. Absen + Token + Cek Jam)\nKerjakan Soal (Timer Server + Anti-Cheat)"]
     G2 -- "Bagikan Token" --> M
-    M -- "Realtime Polling 10s" --> MON["9. Monitoring Ujian (Pengawas / Admin)\nPantau Progress, Pelanggaran,\n& 4 Aksi Darurat"]
-    M -- "Submit / Waktu Habis" --> GR["10. Auto-Grading PG/PGK/BS/Menjodohkan\n+ Koreksi Manual Essay oleh Guru"]
+    M -- "Realtime Polling 10s" --> MON["9. Monitoring Ujian (Pengawas / Admin)\nLihat Detail Jawaban, Koreksi Essay Inline,\n& 4 Aksi Darurat"]
+    M -- "Submit / Waktu Habis" --> GR["10. Nilai Skala 100\n(Skor Didapat / Skor Maksimum x 100)\n+ Koreksi Manual Essay"]
     GR --> EXP["11. Rekap Nilai Murid & Export Excel (.xlsx)\n(Wali Kelas, Admin Sekolah, Super Admin)"]
 ```
 
@@ -445,11 +447,11 @@ Seluruh panel dilindungi middleware `auth` + `role:{super_admin|school_admin|tea
 | Role | Prefix Route | Daftar Menu & Endpoint Utama |
 | --- | --- | --- |
 | **Publik / Auth** | `/` | `/login` (Split-card login + tombol masuk murid), `/logout`, `/storage/{path}` (fallback penyajian gambar tanpa `symlink`) |
-| **Murid (Web)** | `/ujian/*` | `/ujian/masuk` (NPSN + NISN + Token), `/ujian/kerjakan/{attempt}`, `POST .../save-answer`, `POST .../violation`, `POST .../submit`, `/ujian/selesai/{attempt}` |
+| **Murid (Web)** | `/ujian/*` | `/ujian/masuk` (No. Absen + Token + penegakan jam ujian), `/ujian/kerjakan/{attempt}`, `POST .../save-answer`, `POST .../violation`, `POST .../submit`, `/ujian/selesai/{attempt}` |
 | **Super Admin** | `/super-admin/*` | `/dashboard` (metrik global + Chart.js donut), `/schools` (CRUD Sekolah + akun Admin Sekolah), `/soal` (Bank Soal lintas sekolah read-only), `/laporan` (Laporan Nilai lintas sekolah + Export `.xlsx`) |
 | **Admin Sekolah** | `/admin/*` | `/dashboard`, `/tahun-ajaran` (CRUD + aktivasi tunggal), `/mata-pelajaran`, `/data-guru` (+ Reset Password manual), `/data-kelas` (`I`–`XII` + Wali Kelas), `/jadwal-ujian` & `/jadwal-ujian/{period}`, `/petugas-soal`, `/monitoring`, `/nilai-murid` (+ Export `.xlsx`) |
-| **Guru** | `/guru/*` | `/dashboard`, `/jadwal-ujian` (Pengawas + Generate Token), `/jadwal-ujian/{schedule}/detail` (Monitoring & 4 Aksi Darurat), `/koreksi/{schedule}` (Koreksi Essay manual), `/buat-soal`, `/buat-soal/{assignment}` (Blueprint), `/buat-soal/{assignment}/{blueprint}` (Editor WYSIWYG + Rumus Visual + Preview Murid) |
-| **Wali Kelas** *(Guru yang ditugaskan di `classes.homeroom_teacher_id`)* | `/guru/walikelas/*` | `/walikelas/murid` (CRUD Murid + Download Template `.xlsx` + Import Excel massal), `/walikelas/nilai` (Rekap Nilai Kelas + Export `.xlsx`) |
+| **Guru** | `/guru/*` | `/dashboard`, `/jadwal-ujian` (Multi-Mapel per hari, Edit Jam, Generate Token unik), `/jadwal-ujian/{schedule}/detail` (Monitoring, Detail Jawaban, Koreksi Essay inline, & 4 Aksi Darurat), `/koreksi/{schedule}` (Koreksi Essay manual), `/buat-soal` (+ Buat Paket Soal Baru), `/buat-soal/{assignment}` (Blueprint), `/buat-soal/{assignment}/{blueprint}` (Editor WYSIWYG + Rumus Visual + **Import Instan `.docx`** + Preview Murid) |
+| **Guru / Wali Kelas** | `/guru/walikelas/*` | `/walikelas/murid` (Semua kelas sekolah, + Tambah Kelas Baru, CRUD Murid `No. Absen`, Download Template `.xlsx` & Import Excel `nomor_absen`/`no_absen`/`nisn`), `/walikelas/nilai` (Rekap Nilai semua kelas + Export `.xlsx`) |
 
 ---
 
@@ -491,12 +493,13 @@ Dokumentasi interaktif OpenAPI tersedia di `/docs/api` (Dedoc Scramble).
 | **Menjodohkan** (`partial`) | Nilai Sebagian (Parsial) | `(pasangan_benar / total_pasangan) * points` |
 | **Essay** | Koreksi Manual Guru | Awal `0` (`is_correct = null`), diperbarui guru di menu Koreksi Essay (`0` s/d `points`) |
 
-- **Total Skor & Kelulusan:** `total_score = sum(score_awarded)` (dibulatkan 2 desimal), `is_passed = (total_score >= exam_schedules.passing_grade)`.
+- **Total Skor & Kelulusan (Skala 100):** `total_score = round((sum(score_awarded) / sum(points pada sesi)) * 100, 2)`, `is_passed = (total_score >= exam_schedules.passing_grade)`. Soal uraian bernilai `true` (`Benar`) jika skor manual >= 50% bobot butir soal.
 
-### Editor Butir Soal Ramah Guru
+### Editor Butir Soal & Import Instan `.docx`
 - **Toolbar WYSIWYG:** Tebal (`B`), Miring (`I`), Garis Bawah (`U`), Pangkat (`x²`), Indeks (`H₂`), Daftar Poin/Nomor, Salin-Tempel bersih dari Microsoft Word, dan Popover **Simbol Cepat** (`×`, `÷`, `±`, `≤`, `≥`, `≠`, `°`, `π`, `√`, `½`, `α`, `β`, `θ`, `Δ`, `→`, `⇌`).
 - **Pembuat Rumus Visual (`∑ Sisipkan Rumus`):** Tab *Isi Kotak (Mudah)* untuk Pecahan, Pangkat, Akar, & Logaritma + Tab *16 Contoh Rumus Siap Pakai*. Di dalam kotak soal tampil sebagai blok rumus visual yang bisa diklik untuk diedit ulang, sambil tetap tersimpan dalam format standar yang kompatibel dengan Web & Flutter.
-- **Auto-Kompres Gambar (`ImageUploadService.php`):** Gambar soal/opsi otomatis di-resize maksimal lebar `1200px` dan dikompres kualitas `80%` (WebP/JPEG) ke `storage/app/public/questions/`.
+- **Import Instan Dokumen Word (`.docx`) (`DocxQuestionImporterService.php`):** Membaca nomor soal (ketik manual maupun `word/numbering.xml` Word), opsi `A.`–`F.`, `Kunci:` & `Rubrik:`, mengekstrak gambar tertanam (`word/media/*`) otomatis untuk soal maupun opsi, menyediakan download template `.docx`, dan pratinjau editable inline sebelum disimpan.
+- **Auto-Kompres Gambar (`ImageUploadService.php`):** Gambar soal/opsi (upload langsung maupun dari `.docx`) otomatis di-resize maksimal lebar `1200px` dan dikompres kualitas `80%` (WebP/JPEG) ke `storage/app/public/questions/` dengan pratinjau thumbnail langsung.
 
 ---
 
@@ -513,19 +516,22 @@ cbt-sekolah-antigravity-pack/
 │   │   ├── Livewire/             # Panel SuperAdmin, Admin, Teacher, Shared (Monitoring, NotificationBell)
 │   │   ├── Models/               # 17 Model Eloquent domain
 │   │   ├── Notifications/        # Penugasan Soal & Peringatan Force-Submit
-│   │   ├── Services/             # ExamSessionService, GradingService, ExamTokenService, ImageUploadService
+│   │   ├── Services/             # ExamSessionService, GradingService, ExamTokenService, ImageUploadService, DocxQuestionImporterService
 │   │   └── Traits/               # BelongsToSchool (Multi-Tenant Global Scope)
-│   ├── database/migrations/      # 17 migrasi domain + notifications + Sanctum + standar Laravel
+│   ├── database/migrations/      # 17 migrasi domain + add description/instructions + notifications + Sanctum
 │   ├── database/seeders/         # DatabaseSeeder + CbtDemoExamSeeder (10 soal 5 tipe, Token CBT26X)
-│   └── tests/Feature/            # 18 automated tests (164 assertions)
+│   └── tests/Feature/            # 23 automated tests (194 assertions)
 ├── mobile-flutter/               # Aplikasi Mobile Flutter (Android & Web target)
 ├── docs/                         # Blueprint, UAT Checklist, Panduan InfinityFree & Dokumentasi ini
 ├── deploy-infinityfree/          # (Ignored di Git) Paket siap upload Web-only + dump SQL
-└── start-dev.ps1                 # Skrip 1-klik lokal Windows (MariaDB + Laravel + Scheduler)
+├── SETUP_WINDOWS11.bat           # Installer otomatis Windows 11 kosongan
+├── START_CBT.bat                 # Launcher harian localhost/LAN
+├── CEK_IP_CBT.bat                # Cek alamat IP akses HP/perangkat lain
+└── start-dev.ps1                 # Skrip peluncur lokal Windows (MariaDB/SQLite + Laravel + Scheduler)
 ```
 
 ### Status Pengujian Terverifikasi
-- **Backend Automated Tests (`php artisan test`):** **18 passed, 164 assertions, 0 failed** (Multi-tenant isolation, Master data CRUD, Storage fallback + path-traversal block, Exam session, Single-Device Lock, Auto-Grading 5 tipe, Anti-Cheat 3/3, Monitoring emergency actions, Essay grading).
+- **Backend Automated Tests (`php artisan test`):** **23 passed, 194 assertions, 0 failed** (Multi-tenant isolation, Master data CRUD, Storage fallback, Paket soal + deskripsi/instruksi, Import `.docx` + gambar + numbering Word, Multi-jadwal mapel & rentang jam, Grading skala 100, Exam session, Single-Device Lock, Anti-Cheat 3/3, Monitoring detail jawaban & koreksi essay).
 - **Flutter Quality & Tests:** `flutter analyze --no-pub` (**0 issues**), `flutter test --no-pub` (**4/4 passed**).
 - **End-to-End Recording:** **14/14 skenario PASS** terekam dalam video MP4 (`test-recordings/01_*.mp4` s/d `14_*.mp4`).
 

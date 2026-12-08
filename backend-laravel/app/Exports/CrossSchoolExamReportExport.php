@@ -43,7 +43,7 @@ class CrossSchoolExamReportExport implements FromCollection, ShouldAutoSize, Wit
             'Periode Ujian',
             'Mata Pelajaran',
             'Kelas',
-            'NISN',
+            'No. Absen',
             'Nama Murid',
             'Status Sesi',
             'Nilai Akhir',

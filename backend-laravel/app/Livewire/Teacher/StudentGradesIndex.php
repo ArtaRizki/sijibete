@@ -22,11 +22,6 @@ class StudentGradesIndex extends Component
 
     public function mount(): void
     {
-        $user = auth()->user();
-        if ($user->isTeacher() && ! $user->isHomeroomTeacher()) {
-            abort(403, 'Halaman Nilai Murid hanya dapat diakses oleh Wali Kelas atau Admin Sekolah.');
-        }
-
         $latestPeriod = ExamPeriod::query()->latest('start_date')->first();
         if ($latestPeriod) {
             $this->periodFilter = (string) $latestPeriod->id;
@@ -39,7 +34,7 @@ class StudentGradesIndex extends Component
 
         return SchoolClass::query()
             ->with('academicYear')
-            ->when($user->isTeacher(), fn ($q) => $q->where('homeroom_teacher_id', $user->id))
+            ->where('school_id', $user->school_id)
             ->whereHas('academicYear', fn ($q) => $q->where('is_active', true))
             ->orderBy('grade_level')
             ->orderBy('name')

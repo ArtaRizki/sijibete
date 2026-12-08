@@ -21,14 +21,12 @@ class QuestionBlueprintsIndex extends Component
     public const TYPE_LABELS = [
         'pg' => 'Pilihan Ganda',
         'pg_kompleks' => 'Pilihan Ganda Kompleks',
-        'benar_salah' => 'Benar Salah',
-        'menjodohkan' => 'Menjodohkan',
-        'essay' => 'Essay',
+        'essay' => 'Essay / Uraian',
     ];
 
     public static function supportsScoringModeChoice(string $questionType): bool
     {
-        return in_array($questionType, ['pg_kompleks', 'menjodohkan'], true);
+        return $questionType === 'pg_kompleks';
     }
 
     public static function scoringModeLabel(string $questionType, string $scoringMode): string

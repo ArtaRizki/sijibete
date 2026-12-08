@@ -18,6 +18,8 @@ class QuestionBank extends Model
         'subject_id',
         'grade_level',
         'title',
+        'description',
+        'instructions',
         'created_by',
     ];
 

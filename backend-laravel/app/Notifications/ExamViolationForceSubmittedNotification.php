@@ -27,7 +27,7 @@ class ExamViolationForceSubmittedNotification extends Notification
             'type' => 'exam_violation',
             'title' => 'Peringatan: Ujian Auto-Submit (Batas Pelanggaran)',
             'message' => sprintf(
-                'Murid %s (NISN %s) pada ujian %s Kelas %s mencapai batas pelanggaran (%d/%d) dan otomatis dikumpulkan.',
+                'Murid %s (No. Absen %s) pada ujian %s Kelas %s mencapai batas pelanggaran (%d/%d) dan otomatis dikumpulkan.',
                 $this->attempt->student?->name ?? '-',
                 $this->attempt->student?->nisn ?? '-',
                 $this->attempt->examSchedule?->subject?->name ?? '-',
