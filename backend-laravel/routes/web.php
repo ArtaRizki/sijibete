@@ -127,7 +127,8 @@ Route::prefix('guru')
         Route::get('/buat-soal/{assignment}', QuestionBlueprintsIndex::class)->name('questions.blueprints');
         Route::get('/buat-soal/{assignment}/{blueprint}', QuestionEditor::class)->name('questions.editor');
 
-        // Wali Kelas
+        // Wali Kelas & Manajemen Kelas/Murid
+        Route::get('/walikelas/kelas', ClassesIndex::class)->name('walikelas.classes');
         Route::get('/walikelas/murid', HomeroomStudentsIndex::class)->name('walikelas.students');
         Route::get('/walikelas/nilai', StudentGradesIndex::class)->name('walikelas.grades');
     });

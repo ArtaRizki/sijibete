@@ -42,10 +42,16 @@
                 <span class="text-xs text-amber-700 font-medium">Belum ada kelas pada tahun ajaran aktif.</span>
             @endif
         </div>
-        <button type="button" wire:click="toggleClassForm"
-                class="rounded-xl bg-blue-50 hover:bg-blue-100 text-[#1976D2] font-semibold text-xs px-3.5 py-2 transition cursor-pointer">
-            {{ $showClassForm ? 'Tutup Form Kelas' : '+ Tambah Kelas Baru' }}
-        </button>
+        <div class="flex flex-wrap gap-2">
+            <button type="button" wire:click="toggleClassForm"
+                    class="rounded-xl bg-blue-50 hover:bg-blue-100 text-[#1976D2] font-semibold text-xs px-3.5 py-2 transition cursor-pointer">
+                {{ $showClassForm ? 'Tutup Form Kelas' : '+ Tambah Kelas Baru' }}
+            </button>
+            <a href="{{ route(auth()->user()?->isSchoolAdmin() ? 'admin.classes' : 'guru.walikelas.classes') }}"
+               class="rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold text-xs px-3.5 py-2 transition">
+                Kelola Master Kelas (Edit / Hapus)
+            </a>
+        </div>
     </div>
 
     @if ($showClassForm)

@@ -1,8 +1,8 @@
 <div class="space-y-6">
     <div class="cbt-hero-gradient rounded-2xl p-6 text-white shadow-md flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-            <h1 class="text-xl sm:text-2xl font-bold">Data Kelas</h1>
-            <p class="text-sm text-blue-100 mt-1">Kelola rombongan belajar tingkat I s/d XII beserta penetapan Wali Kelas.</p>
+            <h1 class="text-xl sm:text-2xl font-bold">Master Data Kelas</h1>
+            <p class="text-sm text-blue-100 mt-1">Tambah, ubah, dan hapus kelas (tingkat 1&ndash;6 atau I&ndash;XII) beserta penetapan Wali Kelas.</p>
         </div>
         <button type="button" wire:click="toggleForm" data-testid="btn-toggle-class-form"
                 class="rounded-xl bg-white text-[#0D47A1] hover:bg-blue-50 font-semibold text-sm px-4 py-2.5 shadow-sm transition cursor-pointer shrink-0">
@@ -33,12 +33,12 @@
                 </div>
 
                 <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">Tingkat Kelas (I s/d XII) *</label>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">Tingkat Kelas *</label>
                     <select wire:model="grade_level" data-testid="select-class-grade"
                             class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#1976D2] outline-none">
                         <option value="">-- Pilih Tingkat --</option>
                         @foreach ($gradeLevels as $level)
-                            <option value="{{ $level }}">Tingkat {{ $level }}</option>
+                            <option value="{{ $level }}">Kelas {{ $level }}</option>
                         @endforeach
                     </select>
                     @error('grade_level') <p class="text-xs text-red-600 mt-1" data-testid="error-class-grade">{{ $message }}</p> @enderror
@@ -52,10 +52,10 @@
                 </div>
 
                 <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">Wali Kelas *</label>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">Wali Kelas (Opsional)</label>
                     <select wire:model="homeroom_teacher_id" data-testid="select-class-homeroom"
                             class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-[#1976D2] outline-none">
-                        <option value="">-- Pilih Wali Kelas --</option>
+                        <option value="">-- Tanpa Wali Kelas --</option>
                         @foreach ($teachers as $teacher)
                             <option value="{{ $teacher->id }}">{{ $teacher->name }}</option>
                         @endforeach

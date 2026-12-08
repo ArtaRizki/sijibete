@@ -15,7 +15,7 @@ class ClassesIndex extends Component
 {
     use WithPagination;
 
-    public const GRADE_LEVELS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+    public const GRADE_LEVELS = ['1', '2', '3', '4', '5', '6', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
 
     public bool $showForm = false;
     public ?int $editingId = null;
@@ -68,6 +68,19 @@ class ClassesIndex extends Component
     {
         $schoolId = auth()->user()->school_id;
 
+        if ($this->academic_year_id === '') {
+            $activeYear = AcademicYear::query()->orderByDesc('is_active')->first();
+            if (! $activeYear) {
+                $activeYear = AcademicYear::query()->create([
+                    'school_id' => $schoolId,
+                    'name' => now()->year . '/' . (now()->year + 1),
+                    'semester' => now()->month >= 7 ? 'ganjil' : 'genap',
+                    'is_active' => true,
+                ]);
+            }
+            $this->academic_year_id = (string) $activeYear->id;
+        }
+
         $this->validate([
             'academic_year_id' => [
                 'required',
@@ -76,14 +89,13 @@ class ClassesIndex extends Component
             'grade_level' => ['required', Rule::in(self::GRADE_LEVELS)],
             'name' => ['nullable', 'string', 'max:50'],
             'homeroom_teacher_id' => [
-                'required',
+                'nullable',
                 Rule::exists('users', 'id')->where(fn ($q) => $q->where('school_id', $schoolId)->where('role', 'teacher')->whereNull('deleted_at')),
             ],
         ], [
-            'academic_year_id.required' => 'Tahun ajaran wajib dipilih. Pastikan minimal ada satu Tahun Ajaran.',
-            'grade_level.required' => 'Tingkat kelas wajib dipilih (I s/d XII).',
+            'academic_year_id.required' => 'Tahun ajaran wajib dipilih.',
+            'grade_level.required' => 'Tingkat kelas wajib dipilih.',
             'grade_level.in' => 'Tingkat kelas tidak valid.',
-            'homeroom_teacher_id.required' => 'Wali kelas wajib dipilih.',
             'homeroom_teacher_id.exists' => 'Wali kelas harus merupakan guru dari sekolah ini.',
         ]);
 
@@ -91,7 +103,7 @@ class ClassesIndex extends Component
             'academic_year_id' => (int) $this->academic_year_id,
             'grade_level' => $this->grade_level,
             'name' => trim($this->name) !== '' ? trim($this->name) : null,
-            'homeroom_teacher_id' => (int) $this->homeroom_teacher_id,
+            'homeroom_teacher_id' => $this->homeroom_teacher_id !== '' ? (int) $this->homeroom_teacher_id : null,
         ];
 
         if ($this->editingId) {

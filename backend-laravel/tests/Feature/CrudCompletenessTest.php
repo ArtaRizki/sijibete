@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Livewire\Admin\ClassesIndex;
 use App\Livewire\Teacher\HomeroomStudentsIndex;
 use App\Livewire\Teacher\ProctorSchedulesIndex;
 use App\Livewire\Teacher\QuestionAssignmentsIndex;
@@ -171,5 +172,37 @@ class CrudCompletenessTest extends TestCase
             ->assertHasNoErrors();
 
         $this->assertSoftDeleted('students', ['id' => $student->id]);
+    }
+
+    public function test_teacher_can_access_master_classes_and_perform_full_crud(): void
+    {
+        ['teacher' => $teacher] = $this->seedSchoolContext();
+        $this->actingAs($teacher);
+
+        $this->get(route('guru.walikelas.classes'))->assertOk();
+
+        Livewire::test(ClassesIndex::class)
+            ->call('toggleForm')
+            ->set('grade_level', '4')
+            ->set('name', 'A')
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $created = SchoolClass::query()->where('grade_level', '4')->where('name', 'A')->firstOrFail();
+
+        Livewire::test(ClassesIndex::class)
+            ->call('edit', $created->id)
+            ->set('name', 'Unggulan')
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $this->assertSame('Unggulan', $created->fresh()->name);
+
+        Livewire::test(ClassesIndex::class)
+            ->call('confirmDelete', $created->id)
+            ->call('delete')
+            ->assertHasNoErrors();
+
+        $this->assertSoftDeleted('classes', ['id' => $created->id]);
     }
 }
