@@ -14,7 +14,7 @@ Panduan ini disusun untuk admin sekolah, guru, atau petugas ruang ujian agar cuk
 | **`CEK_IP_CBT.bat`** | Saat murid mau masuk lewat HP / laptop lain | Menampilkan link alamat IP Wi-Fi laptop ini (misal `http://192.168.1.15:8000/ujian/masuk`) dan mengecek port `8000`. |
 | **`STOP_CBT.bat`** | Selesai jam ujian / sebelum mematikan laptop | Mematikan seluruh server CBT dengan aman tanpa menghapus data. |
 | **`BACKUP_DATA.bat`** | Setiap selesai input soal atau selesai ujian | Menyalin seluruh database (soal, murid, nilai), gambar soal, dan `.env` ke folder `backups\backup-YYYYMMDD-HHmmss\`. |
-| **`UPDATE_CBT.bat`** | Jika ada rilis perbaikan baru dari pengembang | Mengambil update terbaru dari GitHub lalu memperbarui database secara aman **tanpa menghapus data yang sudah ada**. |
+| **`UPDATE_CBT.bat`** | Jika ada rilis perbaikan baru dari pengembang | Mengunduh paket ZIP terbaru langsung dari GitHub (**tidak perlu aplikasi Git**), lalu memperbarui aplikasi dan database secara aman **tanpa menghapus data, `.env`, maupun gambar soal**. |
 
 ---
 

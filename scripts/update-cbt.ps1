@@ -1,8 +1,9 @@
 param(
-    [int]$Port = 8000
+    [int]$Port = 8000,
+    [string]$ZipUrl = "https://github.com/ArtaRizki/sijibete/archive/refs/heads/main.zip"
 )
 
-$ErrorActionPreference = "Continue"
+$ErrorActionPreference = "Stop"
 $RootDir = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $BackendDir = Join-Path $RootDir "backend-laravel"
 $ScriptsDir = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -11,7 +12,7 @@ $Helpers = Join-Path $ScriptsDir "cbt-helpers.ps1"
 
 Clear-Host
 Write-Host "=====================================================" -ForegroundColor Cyan
-Write-Host "        CBT SEKOLAH - UPDATE VERSI TERBARU           " -ForegroundColor Cyan
+Write-Host "     CBT SEKOLAH - UPDATE VIA DOWNLOAD ZIP (NO GIT)  " -ForegroundColor Cyan
 Write-Host "=====================================================" -ForegroundColor Cyan
 Write-Host ""
 
@@ -23,45 +24,78 @@ if (-not $phpDir) {
 $env:PATH = "$phpDir;" + $env:PATH
 $phpExe = Join-Path $phpDir "php.exe"
 
-if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
-    Write-Host "[ERROR] Git tidak ditemukan di komputer ini." -ForegroundColor Red
-    exit 1
-}
-
 # 1. Hentikan server CBT jika sedang berjalan supaya tidak bentrok file lock
 if (Test-CbtTcpPort "127.0.0.1" $Port 600) {
     Write-Host "[1/5] Menghentikan sementara server CBT yang sedang berjalan..." -ForegroundColor Yellow
     & (Join-Path $ScriptsDir "stop-cbt.ps1") -Port $Port
+} else {
+    Write-Host "[1/5] Server CBT sudah dalam keadaan mati (siap update)." -ForegroundColor DarkGray
 }
 
-# 2. Ambil pembaruan kode dari GitHub
-Write-Host "[2/5] Mengunduh pembaruan kode dari GitHub..." -ForegroundColor Cyan
-Set-Location $RootDir
-$global:LASTEXITCODE = 0
-git pull origin main
-if ($LASTEXITCODE -ne 0) {
-    Write-Host "[INFO] Mencoba ulang git pull dengan backend SSL OpenSSL..." -ForegroundColor Yellow
+# 2. Unduh paket ZIP terbaru dari GitHub (tanpa perlu aplikasi Git) & timpa kode secara aman
+$tmpStamp = Get-Date -Format "yyyyMMddHHmmss"
+$tmpZip = Join-Path $env:TEMP ("cbt-update-" + $tmpStamp + ".zip")
+$tmpExtract = Join-Path $env:TEMP ("cbt-update-" + $tmpStamp)
+
+try {
+    Write-Host "[2/5] Mengunduh pembaruan aplikasi (ZIP) dari GitHub..." -ForegroundColor Cyan
+    Invoke-CbtDownloadFile -Url $ZipUrl -OutFile $tmpZip
+    $zipSizeMb = [Math]::Round((Get-Item $tmpZip).Length / 1MB, 2)
+    Write-Host "[OK] File update terunduh ($zipSizeMb MB)." -ForegroundColor Green
+
+    Write-Host "     Mengekstrak dan menyalin file pembaruan (data .env, database, & gambar tetap aman)..." -ForegroundColor White
+    if (Test-Path $tmpExtract) { Remove-Item -Path $tmpExtract -Recurse -Force }
+    Expand-Archive -Path $tmpZip -DestinationPath $tmpExtract -Force
+
+    $extractedArtisan = Get-ChildItem -Path $tmpExtract -Recurse -Filter "artisan" -ErrorAction SilentlyContinue |
+        Where-Object { $_.Directory.Name -eq "backend-laravel" } |
+        Select-Object -First 1
+
+    if (-not $extractedArtisan) {
+        throw "Struktur ZIP pembaruan tidak valid (folder backend-laravel\artisan tidak ditemukan)."
+    }
+
+    $sourceRoot = Split-Path -Parent $extractedArtisan.DirectoryName
+
+    # Gunakan robocopy bawaan Windows; kecualikan folder/file data sekolah agar 100% aman
     $global:LASTEXITCODE = 0
-    git -c http.sslBackend=openssl pull origin main
-}
-if ($LASTEXITCODE -ne 0) {
-    Write-Host "[ERROR] Gagal mengunduh pembaruan dari GitHub. Pastikan internet aktif atau tidak ada konflik file lokal." -ForegroundColor Red
-    exit 1
-}
-Write-Host "[OK] Kode berhasil diperbarui." -ForegroundColor Green
+    & robocopy $sourceRoot $RootDir /E /NFL /NDL /NJH /NJS /NC /NS /NP `
+        /XD ".git" "vendor" "node_modules" "storage" "backups" "test-recordings" `
+        /XF ".env" "database.sqlite" "setup-windows11.log" | Out-Null
 
-# 3. Perbarui paket PHP (Composer) bila diperlukan
+    if ($LASTEXITCODE -ge 8) {
+        throw "Gagal menyalin file pembaruan (robocopy exit code: $LASTEXITCODE)."
+    }
+
+    Write-Host "[OK] Kode aplikasi berhasil diperbarui." -ForegroundColor Green
+} finally {
+    Remove-Item -Path $tmpZip -Force -ErrorAction SilentlyContinue
+    Remove-Item -Path $tmpExtract -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+# 3. Perbarui paket PHP (Composer) bila tersedia
 Set-Location $BackendDir
+$ErrorActionPreference = "Continue"
 Write-Host "[3/5] Memeriksa dependensi PHP (Composer)..." -ForegroundColor Cyan
-$composerCmd = $null
+
+$composerPhar = Join-Path $phpDir "composer.phar"
 $localComposerBat = Join-Path $phpDir "composer.bat"
+$composerCmd = $null
 if (Test-Path $localComposerBat) {
     $composerCmd = $localComposerBat
 } elseif (Get-Command composer -ErrorAction SilentlyContinue) {
     $composerCmd = (Get-Command composer).Source
 }
 
-if ($composerCmd) {
+if (Test-Path $composerPhar) {
+    $global:LASTEXITCODE = 0
+    & $phpExe $composerPhar install --no-interaction --prefer-dist
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "[PERINGATAN] composer install keluar dengan kode $LASTEXITCODE, lanjut memeriksa migrasi." -ForegroundColor Yellow
+    } else {
+        Write-Host "[OK] Dependensi PHP mutakhir." -ForegroundColor Green
+    }
+} elseif ($composerCmd) {
     $global:LASTEXITCODE = 0
     & $composerCmd install --no-interaction --prefer-dist
     if ($LASTEXITCODE -ne 0) {

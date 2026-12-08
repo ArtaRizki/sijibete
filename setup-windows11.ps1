@@ -560,21 +560,40 @@ try {
     } else {
         $projectDir = if ($InstallDir -ne "") { $InstallDir } else { Join-Path $ScriptRoot "cbt-sekolah" }
         if (-not (Test-Path (Join-Path $projectDir "backend-laravel\artisan"))) {
-            if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
-                throw "Git tidak terpasang dan folder 'backend-laravel' belum ada. Ekstrak ZIP dari GitHub terlebih dahulu lalu jalankan ulang."
-            }
-            # Bersihkan folder setengah jadi jika clone sebelumnya pernah putus di tengah
+            # Bersihkan folder setengah jadi jika clone/download sebelumnya pernah putus di tengah
             if (Test-Path $projectDir) {
-                Write-Warn "Menghapus folder sisa clone yang tidak lengkap: $projectDir"
+                Write-Warn "Menghapus folder tidak lengkap sebelumnya: $projectDir"
                 Remove-Item -Recurse -Force $projectDir
             }
-            Write-Host "    Cloning repository $RepoUrl ke $projectDir ..." -ForegroundColor White
-            $cloned = Invoke-NativeWithRetry -FilePath "git" -ArgumentList @("-c", "http.schannelCheckRevoke=false", "clone", "-4", $RepoUrl, $projectDir) -MaxAttempts 2 -Label "git clone (IPv4)"
-            if (-not $cloned) {
-                if (Test-Path $projectDir) { Remove-Item -Recurse -Force $projectDir }
-                $cloned = Invoke-NativeWithRetry -FilePath "git" -ArgumentList @("clone", $RepoUrl, $projectDir) -MaxAttempts 2 -Label "git clone"
+
+            $cloned = $false
+            if (Get-Command git -ErrorAction SilentlyContinue) {
+                Write-Host "    Cloning repository $RepoUrl ke $projectDir ..." -ForegroundColor White
+                $cloned = Invoke-NativeWithRetry -FilePath "git" -ArgumentList @("-c", "http.schannelCheckRevoke=false", "clone", "-4", $RepoUrl, $projectDir) -MaxAttempts 2 -Label "git clone (IPv4)"
+                if (-not $cloned) {
+                    if (Test-Path $projectDir) { Remove-Item -Recurse -Force $projectDir }
+                    $cloned = Invoke-NativeWithRetry -FilePath "git" -ArgumentList @("clone", $RepoUrl, $projectDir) -MaxAttempts 2 -Label "git clone"
+                }
             }
-            if (-not $cloned) { throw "Gagal clone repository $RepoUrl. Periksa koneksi internet." }
+
+            if (-not $cloned) {
+                $zipUrl = ($RepoUrl -replace '\.git$', '') + "/archive/refs/heads/main.zip"
+                $tmpZip = Join-Path $env:TEMP ("cbt-repo-" + (Get-Date -Format "yyyyMMddHHmmss") + ".zip")
+                $tmpExtract = Join-Path $env:TEMP ("cbt-repo-" + (Get-Date -Format "yyyyMMddHHmmss"))
+                Write-Host "    Mengunduh paket ZIP proyek langsung (tanpa Git): $zipUrl ..." -ForegroundColor White
+                Download-FileSafe $zipUrl $tmpZip
+                Expand-Archive -Path $tmpZip -DestinationPath $tmpExtract -Force
+                $extractedArtisan = Get-ChildItem -Path $tmpExtract -Recurse -Filter "artisan" -ErrorAction SilentlyContinue |
+                    Where-Object { $_.Directory.Name -eq "backend-laravel" } |
+                    Select-Object -First 1
+                if (-not $extractedArtisan) {
+                    throw "Paket ZIP dari $zipUrl gagal diekstrak."
+                }
+                $extractedRoot = Split-Path -Parent $extractedArtisan.DirectoryName
+                New-Item -ItemType Directory -Force -Path $projectDir | Out-Null
+                Move-Item -Path (Join-Path $extractedRoot "*") -Destination $projectDir -Force
+                Remove-Item -Path $tmpZip, $tmpExtract -Recurse -Force -ErrorAction SilentlyContinue
+            }
         }
         Write-Ok "Repository siap di $projectDir"
     }

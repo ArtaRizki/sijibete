@@ -132,3 +132,26 @@ function Find-CbtMysqlDumpExe {
 
     return $null
 }
+
+function Invoke-CbtDownloadFile([string]$Url, [string]$OutFile) {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    $dir = Split-Path -Parent $OutFile
+    if ($dir -and -not (Test-Path $dir)) {
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    }
+
+    if (Get-Command curl.exe -ErrorAction SilentlyContinue) {
+        foreach ($ipFlag in @("-4", "")) {
+            $curlArgs = @("-fsSL", "--retry", "3", "--connect-timeout", "20", "-o", $OutFile, $Url)
+            if ($ipFlag -ne "") { $curlArgs = @($ipFlag) + $curlArgs }
+            $global:LASTEXITCODE = 0
+            & curl.exe @curlArgs
+            if ($LASTEXITCODE -eq 0 -and (Test-Path $OutFile) -and (Get-Item $OutFile).Length -gt 1024) {
+                return
+            }
+        }
+    }
+
+    Invoke-WebRequest -Uri $Url -OutFile $OutFile -UseBasicParsing -ErrorAction Stop
+}
+
