@@ -143,6 +143,10 @@
                                         class="rounded-lg bg-blue-50 text-[#1976D2] hover:bg-blue-100 px-2.5 py-1.5 text-xs font-semibold cursor-pointer">
                                     Edit
                                 </button>
+                                <button type="button" wire:click="openResetPassword({{ $school->id }})" data-testid="btn-reset-admin-password-{{ $school->npsn }}"
+                                        class="rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 px-2.5 py-1.5 text-xs font-semibold cursor-pointer">
+                                    Reset Password
+                                </button>
                                 <button type="button" wire:click="toggleActive({{ $school->id }})" data-testid="btn-toggle-active-school-{{ $school->npsn }}"
                                         class="rounded-lg {{ $school->is_active ? 'bg-amber-50 text-amber-700 hover:bg-amber-100' : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100' }} px-2.5 py-1.5 text-xs font-semibold cursor-pointer">
                                     {{ $school->is_active ? 'Nonaktifkan' : 'Aktifkan' }}
@@ -166,6 +170,54 @@
             {{ $schools->links() }}
         </div>
     </div>
+
+    {{-- Modal Reset Password Admin Sekolah --}}
+    @if ($resetPasswordSchoolId)
+        <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" data-testid="modal-reset-admin-password">
+            <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl">
+                <h3 class="text-base font-bold text-slate-800">Reset Password Admin Sekolah</h3>
+                <p class="text-xs text-slate-500 mt-1">Sekolah: <strong>{{ $resetPasswordSchoolName }}</strong></p>
+
+                @if (empty($schoolAdminOptions))
+                    <div class="mt-4 rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-800">
+                        Belum ada akun Admin Sekolah aktif pada sekolah ini.
+                    </div>
+                    <div class="mt-5 flex justify-end">
+                        <button type="button" wire:click="closeResetPassword" class="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-600 cursor-pointer">Tutup</button>
+                    </div>
+                @else
+                    <form wire:submit="submitResetPassword" class="mt-4 space-y-3">
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 mb-1">Akun Admin Sekolah *</label>
+                            <select wire:model="selectedAdminUserId" data-testid="select-reset-admin-user"
+                                    class="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm">
+                                @foreach ($schoolAdminOptions as $adm)
+                                    <option value="{{ $adm['id'] }}">{{ $adm['name'] }} ({{ $adm['email'] }})</option>
+                                @endforeach
+                            </select>
+                            @error('selectedAdminUserId') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 mb-1">Password Baru (min. 6 karakter) *</label>
+                            <input type="password" wire:model="newAdminPassword" data-testid="input-reset-admin-password"
+                                   class="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm">
+                            @error('newAdminPassword') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 mb-1">Konfirmasi Password Baru *</label>
+                            <input type="password" wire:model="newAdminPasswordConfirmation" data-testid="input-reset-admin-confirm-password"
+                                   class="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm">
+                            @error('newAdminPasswordConfirmation') <p class="text-xs text-red-600 mt-1" data-testid="error-reset-admin-confirm-password">{{ $message }}</p> @enderror
+                        </div>
+                        <div class="pt-3 flex justify-end gap-2">
+                            <button type="button" wire:click="closeResetPassword" class="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-600 cursor-pointer">Batal</button>
+                            <button type="submit" data-testid="btn-submit-reset-admin-password" class="rounded-xl bg-[#1976D2] hover:bg-[#0D47A1] text-white px-4 py-2 text-sm font-semibold cursor-pointer">Simpan Password Baru</button>
+                        </div>
+                    </form>
+                @endif
+            </div>
+        </div>
+    @endif
 
     {{-- Modal Konfirmasi Hapus --}}
     @if ($confirmingDeleteId)

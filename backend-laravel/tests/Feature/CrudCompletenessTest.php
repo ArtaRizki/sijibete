@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Livewire\Admin\ClassesIndex;
+use App\Livewire\Shared\ChangePasswordModal;
+use App\Livewire\SuperAdmin\SchoolsIndex;
 use App\Livewire\Teacher\HomeroomStudentsIndex;
 use App\Livewire\Teacher\ProctorSchedulesIndex;
 use App\Livewire\Teacher\QuestionAssignmentsIndex;
@@ -17,6 +19,7 @@ use App\Models\Student;
 use App\Models\Subject;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -204,5 +207,52 @@ class CrudCompletenessTest extends TestCase
             ->assertHasNoErrors();
 
         $this->assertSoftDeleted('classes', ['id' => $created->id]);
+    }
+
+    public function test_super_admin_can_reset_school_admin_password_and_users_can_change_own_password(): void
+    {
+        ['school' => $school, 'admin' => $admin] = $this->seedSchoolContext();
+
+        $superAdmin = User::factory()->create([
+            'school_id' => null,
+            'role' => 'super_admin',
+            'is_active' => true,
+            'password' => Hash::make('oldpass123'),
+        ]);
+
+        // 1. Super Admin resets School Admin password
+        $this->actingAs($superAdmin);
+
+        Livewire::test(SchoolsIndex::class)
+            ->call('openResetPassword', $school->id)
+            ->set('selectedAdminUserId', (string) $admin->id)
+            ->set('newAdminPassword', 'adminbaru123')
+            ->set('newAdminPasswordConfirmation', 'adminbaru123')
+            ->call('submitResetPassword')
+            ->assertHasNoErrors();
+
+        $this->assertTrue(Hash::check('adminbaru123', $admin->fresh()->password));
+
+        // 2. Self-service ChangePasswordModal rejects wrong current password & accepts valid one
+        $this->actingAs($admin->fresh());
+
+        Livewire::test(ChangePasswordModal::class)
+            ->call('openModal')
+            ->set('current_password', 'salahpassword')
+            ->set('new_password', 'gantisendiri99')
+            ->set('new_password_confirmation', 'gantisendiri99')
+            ->call('updatePassword')
+            ->assertHasErrors(['current_password']);
+
+        Livewire::test(ChangePasswordModal::class)
+            ->call('openModal')
+            ->set('current_password', 'adminbaru123')
+            ->set('new_password', 'gantisendiri99')
+            ->set('new_password_confirmation', 'gantisendiri99')
+            ->call('updatePassword')
+            ->assertHasNoErrors()
+            ->assertSet('savedSuccess', true);
+
+        $this->assertTrue(Hash::check('gantisendiri99', $admin->fresh()->password));
     }
 }

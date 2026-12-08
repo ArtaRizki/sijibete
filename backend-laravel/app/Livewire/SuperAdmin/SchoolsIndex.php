@@ -33,6 +33,15 @@ class SchoolsIndex extends Component
     public ?int $confirmingDeleteId = null;
     public string $confirmingDeleteName = '';
 
+    // Modal Reset Password Admin Sekolah
+    public ?int $resetPasswordSchoolId = null;
+    public string $resetPasswordSchoolName = '';
+    /** @var array<int, array{id: int, name: string, email: string}> */
+    public array $schoolAdminOptions = [];
+    public string $selectedAdminUserId = '';
+    public string $newAdminPassword = '';
+    public string $newAdminPasswordConfirmation = '';
+
     public function updatingSearch(): void
     {
         $this->resetPage();
@@ -167,6 +176,77 @@ class SchoolsIndex extends Component
     {
         $this->confirmingDeleteId = null;
         $this->confirmingDeleteName = '';
+    }
+
+    public function openResetPassword(int $schoolId): void
+    {
+        $school = School::query()->findOrFail($schoolId);
+        $admins = User::query()
+            ->where('school_id', $school->id)
+            ->where('role', 'school_admin')
+            ->orderBy('id')
+            ->get(['id', 'name', 'email']);
+
+        $this->resetValidation();
+        $this->resetPasswordSchoolId = $school->id;
+        $this->resetPasswordSchoolName = $school->name;
+        $this->schoolAdminOptions = $admins->map(fn ($u) => [
+            'id' => $u->id,
+            'name' => $u->name,
+            'email' => $u->email,
+        ])->all();
+        $this->selectedAdminUserId = $admins->first() ? (string) $admins->first()->id : '';
+        $this->newAdminPassword = '';
+        $this->newAdminPasswordConfirmation = '';
+    }
+
+    public function closeResetPassword(): void
+    {
+        $this->resetValidation();
+        $this->resetPasswordSchoolId = null;
+        $this->resetPasswordSchoolName = '';
+        $this->schoolAdminOptions = [];
+        $this->selectedAdminUserId = '';
+        $this->newAdminPassword = '';
+        $this->newAdminPasswordConfirmation = '';
+    }
+
+    public function submitResetPassword(): void
+    {
+        if (! $this->resetPasswordSchoolId) {
+            return;
+        }
+
+        $schoolId = $this->resetPasswordSchoolId;
+
+        $this->validate([
+            'selectedAdminUserId' => [
+                'required',
+                Rule::exists('users', 'id')->where(fn ($q) => $q->where('school_id', $schoolId)->where('role', 'school_admin')->whereNull('deleted_at')),
+            ],
+            'newAdminPassword' => ['required', 'string', 'min:6'],
+            'newAdminPasswordConfirmation' => ['required', 'same:newAdminPassword'],
+        ], [
+            'selectedAdminUserId.required' => 'Pilih akun Admin Sekolah terlebih dahulu.',
+            'selectedAdminUserId.exists' => 'Akun Admin Sekolah tidak valid untuk sekolah ini.',
+            'newAdminPassword.required' => 'Password baru wajib diisi.',
+            'newAdminPassword.min' => 'Password baru minimal 6 karakter.',
+            'newAdminPasswordConfirmation.required' => 'Konfirmasi password wajib diisi.',
+            'newAdminPasswordConfirmation.same' => 'Konfirmasi password tidak cocok.',
+        ]);
+
+        $adminUser = User::query()
+            ->where('school_id', $schoolId)
+            ->where('role', 'school_admin')
+            ->findOrFail((int) $this->selectedAdminUserId);
+
+        $adminUser->update([
+            'password' => Hash::make($this->newAdminPassword),
+        ]);
+
+        $email = $adminUser->email;
+        $this->closeResetPassword();
+        session()->flash('success', "Password Admin Sekolah ({$email}) berhasil direset.");
     }
 
     public function delete(): void
