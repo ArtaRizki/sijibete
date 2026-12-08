@@ -266,12 +266,14 @@
                         <p class="text-[11px] text-slate-400 mt-1">Ukuran otomatis diperkecil agar cepat dibuka saat ujian.</p>
                         @error('question_image') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
                         @if ($question_image)
-                            <div class="mt-2">
+                            <div class="mt-2 space-y-1.5">
                                 <img src="{{ $question_image->temporaryUrl() }}" alt="Preview Gambar Soal" class="max-h-36 rounded-xl border border-slate-200 object-contain">
+                                <button type="button" wire:click="clearQuestionImage" class="text-xs font-semibold text-red-600 hover:text-red-700 cursor-pointer">Hapus Gambar</button>
                             </div>
                         @elseif ($existing_question_image)
-                            <div class="mt-2">
+                            <div class="mt-2 space-y-1.5">
                                 <img src="/storage/{{ $existing_question_image }}" alt="Gambar Soal Tersimpan" class="max-h-36 rounded-xl border border-slate-200 object-contain">
+                                <button type="button" wire:click="clearQuestionImage" class="text-xs font-semibold text-red-600 hover:text-red-700 cursor-pointer">Hapus Gambar</button>
                             </div>
                         @endif
                     </div>
@@ -324,8 +326,11 @@
                                 </div>
                                 <div class="md:col-span-3">
                                     <input type="file" wire:model="optionImages.{{ $idx }}" accept="image/*" class="w-full text-xs">
-                                    @if (! empty($opt['image_url']))
-                                        <p class="text-[11px] text-emerald-600 truncate mt-0.5">Gambar terlampir</p>
+                                    @if (! empty($opt['image_url']) || isset($optionImages[$idx]))
+                                        <div class="flex items-center justify-between gap-2 mt-1">
+                                            <span class="text-[11px] text-emerald-600 truncate">Gambar terlampir</span>
+                                            <button type="button" wire:click="removeOptionImage({{ $idx }})" class="text-[11px] font-semibold text-red-500 hover:text-red-700 cursor-pointer shrink-0">Hapus Gambar</button>
+                                        </div>
                                     @endif
                                 </div>
                                 <div class="md:col-span-1 text-right">

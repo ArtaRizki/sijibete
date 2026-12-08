@@ -242,9 +242,11 @@ class ExamPeriodDetail extends Component
             ->where('exam_period_id', $this->period->id)
             ->when($this->search !== '', function ($q): void {
                 $term = '%' . trim($this->search) . '%';
-                $q->whereHas('subject', fn ($s) => $s->where('name', 'like', $term))
-                    ->orWhereHas('schoolClass', fn ($c) => $c->where('name', 'like', $term)->orWhere('grade_level', 'like', $term))
-                    ->orWhereHas('proctor', fn ($p) => $p->where('name', 'like', $term));
+                $q->where(function ($sub) use ($term): void {
+                    $sub->whereHas('subject', fn ($s) => $s->where('name', 'like', $term))
+                        ->orWhereHas('schoolClass', fn ($c) => $c->where('name', 'like', $term)->orWhere('grade_level', 'like', $term))
+                        ->orWhereHas('proctor', fn ($p) => $p->where('name', 'like', $term));
+                });
             })
             ->orderBy('exam_date')
             ->orderBy('start_time')

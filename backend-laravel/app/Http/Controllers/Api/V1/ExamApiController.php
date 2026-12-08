@@ -44,7 +44,7 @@ class ExamApiController extends Controller
             $validated['device_fingerprint']
         );
 
-        $attempt->load(['student', 'examSchedule.subject', 'examSchedule.schoolClass']);
+        $attempt->load(['student', 'examSchedule.subject', 'examSchedule.schoolClass', 'examSchedule.questionBank']);
         $student = $attempt->student;
 
         // Buat token Sanctum khusus sesi ujian murid
@@ -78,6 +78,8 @@ class ExamApiController extends Controller
                 'class_name' => $attempt->examSchedule?->schoolClass?->full_name,
                 'duration_minutes' => (int) ($attempt->examSchedule?->duration_minutes ?? 0),
                 'token' => $attempt->examSchedule?->token,
+                'description' => $attempt->examSchedule?->questionBank?->description,
+                'instructions' => $attempt->examSchedule?->questionBank?->instructions,
             ],
         ]);
     }

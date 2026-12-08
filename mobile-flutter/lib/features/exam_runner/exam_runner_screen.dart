@@ -560,6 +560,54 @@ class _ExamRunnerScreenState extends ConsumerState<ExamRunnerScreen>
                             ],
                           ),
                         ),
+                        if ((session.description != null &&
+                                session.description!.trim().isNotEmpty) ||
+                            (session.instructions != null &&
+                                session.instructions!.trim().isNotEmpty))
+                          IconButton(
+                            tooltip: 'Petunjuk Ujian',
+                            icon: const Icon(Icons.info_outline,
+                                color: Colors.white),
+                            onPressed: () {
+                              showDialog<void>(
+                                context: context,
+                                builder: (ctx) => AlertDialog(
+                                  title: const Text('Petunjuk Ujian'),
+                                  content: SingleChildScrollView(
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        if (session.description != null &&
+                                            session.description!
+                                                .trim()
+                                                .isNotEmpty) ...[
+                                          Text(session.description!),
+                                          const SizedBox(height: 12),
+                                        ],
+                                        if (session.instructions != null &&
+                                            session.instructions!
+                                                .trim()
+                                                .isNotEmpty)
+                                          Text(
+                                            session.instructions!,
+                                            style: const TextStyle(
+                                                fontWeight: FontWeight.w500),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () => Navigator.of(ctx).pop(),
+                                      child: const Text('Tutup'),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
                         Container(
                           key: const Key('mobile-timer-badge'),
                           padding: const EdgeInsets.symmetric(

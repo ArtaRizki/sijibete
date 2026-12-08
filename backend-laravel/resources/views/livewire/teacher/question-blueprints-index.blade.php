@@ -21,7 +21,7 @@
     {{-- Form Tambah Blueprint --}}
     <div class="bg-white rounded-2xl p-6 shadow-sm border border-slate-100 space-y-4">
         <div class="flex items-center justify-between">
-            <h2 class="text-base font-bold text-slate-800">Tambah Jenis Soal (Blueprint)</h2>
+            <h2 class="text-base font-bold text-slate-800">{{ $editingBlueprintId ? 'Edit Jenis Soal (Blueprint)' : 'Tambah Jenis Soal (Blueprint)' }}</h2>
             <span class="text-xs font-semibold {{ $totalWeight >= 100 ? 'text-emerald-600' : 'text-[#1976D2]' }}">
                 Sisa Bobot: {{ max(0, 100 - $totalWeight) }} poin
             </span>
@@ -63,10 +63,16 @@
                 @endif
             </div>
 
-            <div class="pt-5">
+            <div class="pt-5 flex gap-2">
+                @if ($editingBlueprintId)
+                    <button type="button" wire:click="cancelEditBlueprint"
+                            class="rounded-xl border border-slate-200 px-3 py-2.5 text-xs font-semibold text-slate-600 cursor-pointer">
+                        Batal
+                    </button>
+                @endif
                 <button type="submit" data-testid="btn-add-blueprint"
                         class="w-full rounded-xl bg-[#1976D2] hover:bg-[#0D47A1] text-white font-semibold text-sm py-2.5 transition cursor-pointer">
-                    + Tambah Jenis
+                    {{ $editingBlueprintId ? 'Simpan' : '+ Tambah Jenis' }}
                 </button>
             </div>
         </form>
@@ -126,6 +132,9 @@
                                    class="inline-flex rounded-lg bg-[#1976D2] hover:bg-[#0D47A1] text-white px-3 py-1.5 text-xs font-semibold">
                                     Buat Soal
                                 </a>
+                                <button type="button" wire:click="editBlueprint({{ $bp->id }})" class="rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 px-2.5 py-1.5 text-xs font-semibold cursor-pointer">
+                                    Edit
+                                </button>
                                 <button type="button" wire:click="deleteBlueprint({{ $bp->id }})" class="rounded-lg bg-red-50 text-red-600 hover:bg-red-100 px-2.5 py-1.5 text-xs font-semibold cursor-pointer">
                                     Hapus
                                 </button>

@@ -13,6 +13,7 @@ class QuestionBlueprintsIndex extends Component
 {
     public QuestionAssignment $assignment;
 
+    public ?int $editingBlueprintId = null;
     public string $question_type = 'pg';
     public string $target_count = '5';
     public string $weight_score = '20';
@@ -21,12 +22,14 @@ class QuestionBlueprintsIndex extends Component
     public const TYPE_LABELS = [
         'pg' => 'Pilihan Ganda',
         'pg_kompleks' => 'Pilihan Ganda Kompleks',
+        'benar_salah' => 'Benar / Salah',
+        'menjodohkan' => 'Menjodohkan',
         'essay' => 'Essay / Uraian',
     ];
 
     public static function supportsScoringModeChoice(string $questionType): bool
     {
-        return $questionType === 'pg_kompleks';
+        return in_array($questionType, ['pg_kompleks', 'menjodohkan'], true);
     }
 
     public static function scoringModeLabel(string $questionType, string $scoringMode): string
@@ -58,6 +61,30 @@ class QuestionBlueprintsIndex extends Component
         $this->assignment = $assignment->load(['examPeriod', 'subject', 'schoolClass', 'questionBank']);
     }
 
+    public function editBlueprint(int $id): void
+    {
+        $bp = QuestionBlueprint::query()
+            ->where('assignment_id', $this->assignment->id)
+            ->findOrFail($id);
+
+        $this->resetValidation();
+        $this->editingBlueprintId = $bp->id;
+        $this->question_type = $bp->question_type;
+        $this->target_count = (string) $bp->target_count;
+        $this->weight_score = rtrim(rtrim((string) $bp->weight_score, '0'), '.');
+        $this->scoring_mode = (string) ($bp->scoring_mode ?: 'partial');
+    }
+
+    public function cancelEditBlueprint(): void
+    {
+        $this->resetValidation();
+        $this->editingBlueprintId = null;
+        $this->question_type = 'pg';
+        $this->target_count = '5';
+        $this->weight_score = '20';
+        $this->scoring_mode = 'partial';
+    }
+
     public function addBlueprint(): void
     {
         $this->validate([
@@ -73,6 +100,7 @@ class QuestionBlueprintsIndex extends Component
 
         $currentTotalWeight = (float) QuestionBlueprint::query()
             ->where('assignment_id', $this->assignment->id)
+            ->when($this->editingBlueprintId, fn ($q) => $q->where('id', '!=', $this->editingBlueprintId))
             ->sum('weight_score');
 
         $newWeight = (float) $this->weight_score;
@@ -80,6 +108,32 @@ class QuestionBlueprintsIndex extends Component
         if (($currentTotalWeight + $newWeight) > 100.0001) {
             $remaining = max(0, 100 - $currentTotalWeight);
             $this->addError('weight_score', "Total bobot seluruh blueprint tidak boleh melebihi 100 (sisa bobot tersedia: {$remaining}).");
+
+            return;
+        }
+
+        if ($this->editingBlueprintId) {
+            $bp = QuestionBlueprint::query()
+                ->where('assignment_id', $this->assignment->id)
+                ->withSum('questions', 'points')
+                ->findOrFail($this->editingBlueprintId);
+
+            $usedPoints = (float) ($bp->questions_sum_points ?? 0);
+            if ($newWeight + 0.0001 < $usedPoints) {
+                $this->addError('weight_score', "Bobot tidak boleh lebih kecil dari total poin soal yang sudah dibuat ({$usedPoints}).");
+
+                return;
+            }
+
+            $bp->update([
+                'question_type' => $bp->questions()->exists() ? $bp->question_type : $this->question_type,
+                'target_count' => (int) $this->target_count,
+                'weight_score' => $newWeight,
+                'scoring_mode' => $this->scoring_mode,
+            ]);
+
+            session()->flash('success', 'Blueprint soal berhasil diperbarui.');
+            $this->cancelEditBlueprint();
 
             return;
         }

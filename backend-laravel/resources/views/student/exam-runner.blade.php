@@ -109,6 +109,18 @@
                         Pelanggaran: {{ $attempt->violation_count }} / {{ $attempt->examSchedule->max_violations }}
                     </span>
                 </div>
+
+                @if ($attempt->examSchedule?->questionBank?->description || $attempt->examSchedule?->questionBank?->instructions)
+                    <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 space-y-2 text-xs" data-testid="exam-instructions-card">
+                        <h3 class="font-bold text-[#0F295C] text-sm">Petunjuk Pengerjaan</h3>
+                        @if ($attempt->examSchedule?->questionBank?->description)
+                            <p class="text-slate-600 leading-relaxed">{{ $attempt->examSchedule->questionBank->description }}</p>
+                        @endif
+                        @if ($attempt->examSchedule?->questionBank?->instructions)
+                            <div class="rounded-xl bg-blue-50/70 border border-blue-100 p-3 text-slate-700 whitespace-pre-line leading-relaxed">{{ $attempt->examSchedule->questionBank->instructions }}</div>
+                        @endif
+                    </div>
+                @endif
             </aside>
         </main>
     </div>

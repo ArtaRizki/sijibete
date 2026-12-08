@@ -3,19 +3,27 @@
 namespace Tests\Feature;
 
 use App\Livewire\Admin\ClassesIndex;
+use App\Livewire\Admin\ExamPeriodDetail;
+use App\Livewire\Admin\QuestionOfficersIndex;
 use App\Livewire\Shared\ChangePasswordModal;
+use App\Livewire\SuperAdmin\QuestionBanksOverview;
 use App\Livewire\SuperAdmin\SchoolsIndex;
 use App\Livewire\Teacher\HomeroomStudentsIndex;
 use App\Livewire\Teacher\ProctorSchedulesIndex;
 use App\Livewire\Teacher\QuestionAssignmentsIndex;
+use App\Livewire\Teacher\QuestionBlueprintsIndex;
+use App\Livewire\Teacher\QuestionEditor;
 use App\Models\AcademicYear;
 use App\Models\ExamPeriod;
 use App\Models\ExamSchedule;
+use App\Models\Question;
 use App\Models\QuestionAssignment;
 use App\Models\QuestionBank;
+use App\Models\QuestionBlueprint;
 use App\Models\School;
 use App\Models\SchoolClass;
 use App\Models\Student;
+use App\Models\StudentClassEnrollment;
 use App\Models\Subject;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -254,5 +262,179 @@ class CrudCompletenessTest extends TestCase
             ->assertSet('savedSuccess', true);
 
         $this->assertTrue(Hash::check('gantisendiri99', $admin->fresh()->password));
+    }
+
+    public function test_search_filters_do_not_leak_across_tenants_or_filters(): void
+    {
+        ['school' => $schoolA, 'year' => $yearA, 'admin' => $adminA, 'teacher' => $teacherA] = $this->seedSchoolContext();
+
+        $schoolB = School::query()->create(['name' => 'SDN Lain', 'npsn' => '99990001', 'address' => 'Bandung']);
+        $yearB = AcademicYear::query()->create(['school_id' => $schoolB->id, 'name' => '2026/2027', 'semester' => 'ganjil', 'is_active' => true]);
+        $teacherB = User::factory()->create(['school_id' => $schoolB->id, 'role' => 'teacher', 'name' => 'Bambang Rahasia', 'is_active' => true]);
+
+        $subjectA = Subject::query()->create(['school_id' => $schoolA->id, 'code' => 'IPA', 'name' => 'Ilmu Alam']);
+        $subjectB = Subject::query()->create(['school_id' => $schoolB->id, 'code' => 'IPS', 'name' => 'Sosial Khusus']);
+
+        $classA = SchoolClass::query()->create(['school_id' => $schoolA->id, 'academic_year_id' => $yearA->id, 'grade_level' => '5', 'name' => 'A']);
+        $classB = SchoolClass::query()->create(['school_id' => $schoolB->id, 'academic_year_id' => $yearB->id, 'grade_level' => '6', 'name' => 'Rahasia']);
+
+        $periodA = ExamPeriod::query()->create(['school_id' => $schoolA->id, 'academic_year_id' => $yearA->id, 'name' => 'STS A', 'exam_type' => 'pts', 'start_date' => today(), 'end_date' => today()->addDays(5)]);
+        $periodB = ExamPeriod::query()->create(['school_id' => $schoolB->id, 'academic_year_id' => $yearB->id, 'name' => 'STS B', 'exam_type' => 'pts', 'start_date' => today(), 'end_date' => today()->addDays(5)]);
+
+        $bankA = QuestionBank::query()->create(['school_id' => $schoolA->id, 'subject_id' => $subjectA->id, 'grade_level' => '5', 'title' => 'Bank A', 'created_by' => $teacherA->id]);
+        $bankB = QuestionBank::query()->create(['school_id' => $schoolB->id, 'subject_id' => $subjectB->id, 'grade_level' => '6', 'title' => 'Bank Rahasia Sekolah B', 'created_by' => $teacherB->id]);
+
+        QuestionAssignment::query()->create(['exam_period_id' => $periodB->id, 'teacher_id' => $teacherB->id, 'subject_id' => $subjectB->id, 'class_id' => $classB->id, 'question_bank_id' => $bankB->id]);
+
+        ExamSchedule::query()->create([
+            'exam_period_id' => $periodB->id,
+            'subject_id' => $subjectB->id,
+            'class_id' => $classB->id,
+            'question_bank_id' => $bankB->id,
+            'proctor_id' => $teacherB->id,
+            'exam_date' => today()->toDateString(),
+            'start_time' => '08:00:00',
+            'end_time' => '09:00:00',
+            'duration_minutes' => 60,
+            'passing_grade' => 75,
+            'status' => 'active',
+        ]);
+
+        $this->actingAs($adminA);
+
+        Livewire::test(ExamPeriodDetail::class, ['period' => $periodA])
+            ->set('search', 'Bambang Rahasia')
+            ->assertDontSee('Bambang Rahasia')
+            ->assertDontSee('Sosial Khusus');
+
+        Livewire::test(QuestionOfficersIndex::class)
+            ->set('search', 'Bank Rahasia Sekolah B')
+            ->assertDontSee('Bank Rahasia Sekolah B')
+            ->assertDontSee('Bambang Rahasia');
+
+        $superAdmin = User::factory()->create(['school_id' => null, 'role' => 'super_admin', 'is_active' => true]);
+        $this->actingAs($superAdmin);
+
+        Livewire::test(QuestionBanksOverview::class)
+            ->set('schoolFilter', (string) $schoolA->id)
+            ->set('search', '6')
+            ->assertDontSee('Bank Rahasia Sekolah B');
+    }
+
+    public function test_teacher_assignments_sync_with_master_data_and_blueprint_supports_edit_and_all_types(): void
+    {
+        ['school' => $school, 'year' => $year, 'teacher' => $teacher] = $this->seedSchoolContext();
+
+        Subject::query()->create(['school_id' => $school->id, 'code' => 'INF', 'name' => 'Informatika', 'default_passing_grade' => 75]);
+        $class5A = SchoolClass::query()->create(['school_id' => $school->id, 'academic_year_id' => $year->id, 'grade_level' => '5', 'name' => 'A']);
+
+        $this->actingAs($teacher);
+
+        Livewire::test(QuestionAssignmentsIndex::class)
+            ->set('exam_period_name', 'PSAS')
+            ->set('subject_name', 'Informatika')
+            ->set('class_grade', '5 A')
+            ->set('title', 'Ujian Informatika 5 A')
+            ->set('description', 'Deskripsi Khusus')
+            ->set('instructions', 'Baca soal dengan cermat.')
+            ->call('saveAssignment')
+            ->assertHasNoErrors();
+
+        $assignment = QuestionAssignment::query()->where('teacher_id', $teacher->id)->firstOrFail();
+        $this->assertSame($class5A->id, $assignment->class_id);
+
+        Livewire::test(QuestionBlueprintsIndex::class, ['assignment' => $assignment])
+            ->set('question_type', 'benar_salah')
+            ->set('target_count', '2')
+            ->set('weight_score', '40')
+            ->call('addBlueprint')
+            ->assertHasNoErrors();
+
+        $bp = QuestionBlueprint::query()->where('assignment_id', $assignment->id)->where('question_type', 'benar_salah')->firstOrFail();
+
+        Livewire::test(QuestionBlueprintsIndex::class, ['assignment' => $assignment])
+            ->call('editBlueprint', $bp->id)
+            ->set('target_count', '4')
+            ->set('weight_score', '50')
+            ->call('addBlueprint')
+            ->assertHasNoErrors();
+
+        $this->assertSame(4, $bp->fresh()->target_count);
+        $this->assertSame(50.0, (float) $bp->fresh()->weight_score);
+    }
+
+    public function test_exam_join_and_runner_expose_bank_instructions_and_nomor_absen_labels(): void
+    {
+        ['school' => $school, 'year' => $year, 'teacher' => $teacher] = $this->seedSchoolContext();
+
+        $subject = Subject::query()->create(['school_id' => $school->id, 'code' => 'MTK', 'name' => 'Matematika']);
+        $class = SchoolClass::query()->create(['school_id' => $school->id, 'academic_year_id' => $year->id, 'grade_level' => '5', 'name' => 'A']);
+        $student = Student::query()->create(['school_id' => $school->id, 'nisn' => '15', 'name' => 'Ani Murid', 'is_active' => true]);
+        StudentClassEnrollment::query()->create([
+            'student_id' => $student->id,
+            'class_id' => $class->id,
+            'academic_year_id' => $year->id,
+        ]);
+
+        $period = ExamPeriod::query()->create(['school_id' => $school->id, 'academic_year_id' => $year->id, 'name' => 'PSAS', 'exam_type' => 'pas', 'start_date' => today(), 'end_date' => today()->addDays(5)]);
+        $bank = QuestionBank::query()->create([
+            'school_id' => $school->id,
+            'subject_id' => $subject->id,
+            'grade_level' => '5',
+            'title' => 'Bank MTK 5A',
+            'description' => 'Materi Pecahan',
+            'instructions' => 'Dilarang menggunakan kalkulator.',
+            'created_by' => $teacher->id,
+        ]);
+        $assignment = QuestionAssignment::query()->create(['exam_period_id' => $period->id, 'teacher_id' => $teacher->id, 'subject_id' => $subject->id, 'class_id' => $class->id, 'question_bank_id' => $bank->id]);
+        $bp = QuestionBlueprint::query()->create(['assignment_id' => $assignment->id, 'question_type' => 'pg', 'target_count' => 1, 'weight_score' => 100, 'scoring_mode' => 'exact']);
+        Question::query()->create([
+            'question_bank_id' => $bank->id,
+            'blueprint_id' => $bp->id,
+            'question_type' => 'pg',
+            'question_text' => '<p>1 + 1 = ...</p>',
+            'options_json' => [['id' => 'A', 'text' => '2', 'image_url' => null], ['id' => 'B', 'text' => '3', 'image_url' => null]],
+            'answer_key_json' => ['correct' => 'A'],
+            'points' => 100,
+            'is_active' => true,
+        ]);
+
+        $schedule = ExamSchedule::query()->create([
+            'exam_period_id' => $period->id,
+            'subject_id' => $subject->id,
+            'class_id' => $class->id,
+            'question_bank_id' => $bank->id,
+            'proctor_id' => $teacher->id,
+            'exam_date' => today()->toDateString(),
+            'start_time' => '00:00:00',
+            'end_time' => '23:59:00',
+            'duration_minutes' => 60,
+            'passing_grade' => 75,
+            'token' => 'ABC234',
+            'token_expires_at' => now()->addHours(4),
+            'status' => 'active',
+        ]);
+
+        $this->get(route('student.exam.entry'))
+            ->assertOk()
+            ->assertDontSee('Satu NISN')
+            ->assertSee('Nomor Absen');
+
+        $this->postJson('/api/v1/exam/join', [
+            'nisn' => '15',
+            'token' => 'ABC234',
+            'device_fingerprint' => 'dev-test-1',
+        ])->assertOk()
+            ->assertJsonPath('schedule.description', 'Materi Pecahan')
+            ->assertJsonPath('schedule.instructions', 'Dilarang menggunakan kalkulator.');
+
+        // Pastikan web exam-runner juga menampilkan deskripsi & instruksi paket soal
+        $attempt = \App\Models\ExamAttempt::query()->where('student_id', $student->id)->firstOrFail();
+        $this->withSession(['student_exam_sessions' => [$attempt->id => $attempt->active_session_token]])
+            ->get(route('student.exam.runner', $attempt->id))
+            ->assertOk()
+            ->assertSee('Petunjuk Pengerjaan')
+            ->assertSee('Materi Pecahan')
+            ->assertSee('Dilarang menggunakan kalkulator.');
     }
 }

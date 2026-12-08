@@ -91,11 +91,63 @@ class QuestionAssignmentsIndex extends Component
         $this->editingId = $assignment->id;
         $this->exam_period_name = (string) ($assignment->examPeriod?->name ?? '');
         $this->subject_name = (string) ($assignment->subject?->name ?? '');
-        $this->class_grade = (string) ($assignment->schoolClass?->grade_level ?? '');
+        $this->class_grade = (string) ($assignment->schoolClass?->full_name ?: $assignment->schoolClass?->grade_level ?: '');
         $this->title = (string) ($assignment->questionBank?->title ?? '');
         $this->description = (string) ($assignment->questionBank?->description ?? '');
         $this->instructions = (string) ($assignment->questionBank?->instructions ?? '');
         $this->showCreateForm = true;
+    }
+
+    /**
+     * Gabungkan opsi default dengan master data sekolah agar guru selalu melihat mapel, kelas, dan periode buatan admin.
+     *
+     * @return array{examTypes: array<int, string>, subjects: array<int, string>, classes: array<int, string>}
+     */
+    protected function getAvailableOptions(int $schoolId): array
+    {
+        $periodNames = ExamPeriod::query()
+            ->where('school_id', $schoolId)
+            ->orderBy('name')
+            ->pluck('name')
+            ->all();
+
+        $subjectNames = Subject::query()
+            ->where('school_id', $schoolId)
+            ->orderBy('name')
+            ->pluck('name')
+            ->all();
+
+        $classNames = SchoolClass::query()
+            ->where('school_id', $schoolId)
+            ->orderBy('grade_level')
+            ->orderBy('name')
+            ->get()
+            ->map(fn (SchoolClass $c) => $c->full_name)
+            ->all();
+
+        $examTypes = array_values(array_unique(array_merge(
+            self::EXAM_TYPE_OPTIONS,
+            $periodNames,
+            $this->editingId && $this->exam_period_name !== '' ? [$this->exam_period_name] : []
+        )));
+
+        $subjects = array_values(array_unique(array_merge(
+            $subjectNames,
+            self::SUBJECT_OPTIONS,
+            $this->editingId && $this->subject_name !== '' ? [$this->subject_name] : []
+        )));
+
+        $classes = array_values(array_unique(array_merge(
+            $classNames,
+            self::CLASS_OPTIONS,
+            $this->editingId && $this->class_grade !== '' ? [$this->class_grade] : []
+        )));
+
+        return [
+            'examTypes' => $examTypes,
+            'subjects' => $subjects,
+            'classes' => $classes,
+        ];
     }
 
     public function createAssignment(): void
@@ -106,24 +158,12 @@ class QuestionAssignmentsIndex extends Component
     public function saveAssignment(): void
     {
         $user = auth()->user();
-
-        $allowedExamTypes = array_values(array_unique(array_merge(
-            self::EXAM_TYPE_OPTIONS,
-            $this->editingId && $this->exam_period_name !== '' ? [$this->exam_period_name] : []
-        )));
-        $allowedSubjects = array_values(array_unique(array_merge(
-            self::SUBJECT_OPTIONS,
-            $this->editingId && $this->subject_name !== '' ? [$this->subject_name] : []
-        )));
-        $allowedClasses = array_values(array_unique(array_merge(
-            self::CLASS_OPTIONS,
-            $this->editingId && $this->class_grade !== '' ? [$this->class_grade] : []
-        )));
+        $options = $this->getAvailableOptions((int) $user->school_id);
 
         $validated = $this->validate([
-            'exam_period_name' => ['required', 'string', 'in:' . implode(',', $allowedExamTypes)],
-            'subject_name' => ['required', 'string', 'in:' . implode(',', $allowedSubjects)],
-            'class_grade' => ['required', 'string', 'in:' . implode(',', $allowedClasses)],
+            'exam_period_name' => ['required', 'string', 'in:' . implode(',', $options['examTypes'])],
+            'subject_name' => ['required', 'string', 'in:' . implode(',', $options['subjects'])],
+            'class_grade' => ['required', 'string', 'in:' . implode(',', $options['classes'])],
             'title' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:1000'],
             'instructions' => ['nullable', 'string', 'max:2000'],
@@ -178,17 +218,24 @@ class QuestionAssignmentsIndex extends Component
                 ]
             );
 
-            $schoolClass = SchoolClass::query()
+            $classLabel = trim($validated['class_grade']);
+            $schoolClasses = SchoolClass::query()
                 ->where('school_id', $user->school_id)
-                ->where('grade_level', $validated['class_grade'])
-                ->first();
+                ->get();
+
+            $schoolClass = $schoolClasses->first(
+                fn (SchoolClass $c): bool => mb_strtolower($c->full_name) === mb_strtolower($classLabel)
+            ) ?? $schoolClasses->first(
+                fn (SchoolClass $c): bool => mb_strtolower($c->grade_level) === mb_strtolower($classLabel)
+            );
 
             if (! $schoolClass) {
+                $parts = preg_split('/\s+/', $classLabel, 2) ?: [$classLabel];
                 $schoolClass = SchoolClass::query()->create([
                     'school_id' => $user->school_id,
                     'academic_year_id' => $academicYear->id,
-                    'grade_level' => $validated['class_grade'],
-                    'name' => null,
+                    'grade_level' => $parts[0],
+                    'name' => $parts[1] ?? null,
                     'homeroom_teacher_id' => $user->id,
                 ]);
             }
@@ -211,7 +258,7 @@ class QuestionAssignmentsIndex extends Component
                 if ($assignment->questionBank) {
                     $assignment->questionBank->update([
                         'subject_id' => $subject->id,
-                        'grade_level' => $validated['class_grade'],
+                        'grade_level' => $schoolClass->grade_level,
                         'title' => trim($validated['title']),
                         'description' => $cleanDesc,
                         'instructions' => $cleanInstr,
@@ -223,7 +270,7 @@ class QuestionAssignmentsIndex extends Component
                 $questionBank = QuestionBank::query()->create([
                     'school_id' => $user->school_id,
                     'subject_id' => $subject->id,
-                    'grade_level' => $validated['class_grade'],
+                    'grade_level' => $schoolClass->grade_level,
                     'title' => trim($validated['title']),
                     'description' => $cleanDesc,
                     'instructions' => $cleanInstr,
@@ -331,24 +378,13 @@ class QuestionAssignmentsIndex extends Component
             ->latest()
             ->get();
 
-        $examTypeOptions = array_values(array_unique(array_merge(
-            self::EXAM_TYPE_OPTIONS,
-            $this->editingId && $this->exam_period_name !== '' ? [$this->exam_period_name] : []
-        )));
-        $subjectOptions = array_values(array_unique(array_merge(
-            self::SUBJECT_OPTIONS,
-            $this->editingId && $this->subject_name !== '' ? [$this->subject_name] : []
-        )));
-        $classOptions = array_values(array_unique(array_merge(
-            self::CLASS_OPTIONS,
-            $this->editingId && $this->class_grade !== '' ? [$this->class_grade] : []
-        )));
+        $options = $this->getAvailableOptions((int) $user->school_id);
 
         return view('livewire.teacher.question-assignments-index', [
             'assignments' => $assignments,
-            'examTypeOptions' => $examTypeOptions,
-            'subjectOptions' => $subjectOptions,
-            'classOptions' => $classOptions,
+            'examTypeOptions' => $options['examTypes'],
+            'subjectOptions' => $options['subjects'],
+            'classOptions' => $options['classes'],
         ])->layoutData([
             'title' => 'Buat Soal — Penugasan Saya',
             'breadcrumb' => 'Buat Soal',

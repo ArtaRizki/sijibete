@@ -28,7 +28,7 @@ class StudentExamController extends Controller
             'token' => ['required', 'string', 'size:6'],
             'device_fingerprint' => ['required', 'string', 'max:120'],
         ], [
-            'nisn.required' => 'NISN wajib diisi.',
+            'nisn.required' => 'Nomor Absen wajib diisi.',
             'token.required' => 'Token ujian 6 karakter wajib diisi.',
             'token.size' => 'Token ujian harus terdiri dari tepat 6 karakter.',
         ]);
@@ -54,7 +54,7 @@ class StudentExamController extends Controller
     {
         if (! $this->verifySession($request, $attempt)) {
             return redirect()->route('student.exam.entry')
-                ->withErrors(['token' => 'Sesi ujian tidak valid atau telah berakhir. Silakan masuk ulang dengan NISN dan Token.']);
+                ->withErrors(['token' => 'Sesi ujian tidak valid atau telah berakhir. Silakan masuk ulang dengan Nomor Absen dan Token.']);
         }
 
         if ($attempt->status !== 'in_progress') {
@@ -67,7 +67,7 @@ class StudentExamController extends Controller
             return redirect()->route('student.exam.finished', $attempt->id);
         }
 
-        $attempt->load(['student', 'examSchedule.subject', 'examSchedule.schoolClass', 'answers']);
+        $attempt->load(['student', 'examSchedule.subject', 'examSchedule.schoolClass', 'examSchedule.questionBank', 'answers']);
         $questions = $this->examSessionService->getAttemptQuestions($attempt);
 
         $savedAnswers = $attempt->answers
@@ -173,7 +173,7 @@ class StudentExamController extends Controller
             return redirect()->route('student.exam.runner', $attempt->id);
         }
 
-        $attempt->load(['student', 'examSchedule.subject', 'examSchedule.schoolClass', 'answers']);
+        $attempt->load(['student', 'examSchedule.subject', 'examSchedule.schoolClass', 'examSchedule.questionBank', 'answers']);
 
         $totalQuestions = count((array) $attempt->question_order_json);
         $answeredCount = $attempt->answers->filter(fn ($ans) => $ans->isEffectivelyAnswered())->count();

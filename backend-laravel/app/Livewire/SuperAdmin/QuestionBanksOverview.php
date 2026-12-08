@@ -50,8 +50,10 @@ class QuestionBanksOverview extends Component
             ->when($this->subjectFilter !== '', fn ($q) => $q->where('subject_id', (int) $this->subjectFilter))
             ->when($this->search !== '', function ($q): void {
                 $term = '%' . trim($this->search) . '%';
-                $q->where('title', 'like', $term)
-                    ->orWhere('grade_level', 'like', $term);
+                $q->where(function ($sub) use ($term): void {
+                    $sub->where('title', 'like', $term)
+                        ->orWhere('grade_level', 'like', $term);
+                });
             })
             ->latest()
             ->paginate(10);

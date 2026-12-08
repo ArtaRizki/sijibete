@@ -31,7 +31,7 @@ class _ExamLoginScreenState extends ConsumerState<ExamLoginScreen> {
     final token = _tokenController.text.trim().toUpperCase();
 
     if (nisn.isEmpty) {
-      setState(() => _errorMessage = 'NISN peserta wajib diisi.');
+      setState(() => _errorMessage = 'Nomor Absen peserta wajib diisi.');
       return;
     }
     if (token.length != 6) {
@@ -173,7 +173,7 @@ class _ExamLoginScreenState extends ConsumerState<ExamLoginScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // Form NISN & Token
+                    // Form Nomor Absen & Token
                     Card(
                       child: Padding(
                         padding: const EdgeInsets.all(20),
@@ -202,7 +202,7 @@ class _ExamLoginScreenState extends ConsumerState<ExamLoginScreen> {
                               ),
                             ],
                             const Text(
-                              'NISN Peserta *',
+                              'Nomor Absen Peserta *',
                               style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w700,

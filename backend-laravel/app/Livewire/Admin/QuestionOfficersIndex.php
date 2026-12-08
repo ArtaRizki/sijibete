@@ -122,6 +122,11 @@ class QuestionOfficersIndex extends Component
 
     public function confirmDelete(int $id): void
     {
+        $schoolId = auth()->user()->school_id;
+        QuestionAssignment::query()
+            ->whereHas('examPeriod', fn ($q) => $q->where('school_id', $schoolId))
+            ->findOrFail($id);
+
         $this->confirmingDeleteId = $id;
     }
 
@@ -166,9 +171,11 @@ class QuestionOfficersIndex extends Component
             ->whereHas('examPeriod', fn ($q) => $q->where('school_id', $schoolId))
             ->when($this->search !== '', function ($q): void {
                 $term = '%' . trim($this->search) . '%';
-                $q->whereHas('teacher', fn ($t) => $t->where('name', 'like', $term))
-                    ->orWhereHas('subject', fn ($s) => $s->where('name', 'like', $term))
-                    ->orWhereHas('questionBank', fn ($b) => $b->where('title', 'like', $term));
+                $q->where(function ($sub) use ($term): void {
+                    $sub->whereHas('teacher', fn ($t) => $t->where('name', 'like', $term))
+                        ->orWhereHas('subject', fn ($s) => $s->where('name', 'like', $term))
+                        ->orWhereHas('questionBank', fn ($b) => $b->where('title', 'like', $term));
+                });
             })
             ->latest()
             ->paginate(10);

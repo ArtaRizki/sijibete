@@ -130,6 +130,20 @@ class QuestionEditor extends Component
         $this->options = array_values($this->options);
     }
 
+    public function clearQuestionImage(): void
+    {
+        $this->question_image = null;
+        $this->existing_question_image = null;
+    }
+
+    public function removeOptionImage(int $index): void
+    {
+        unset($this->optionImages[$index]);
+        if (isset($this->options[$index])) {
+            $this->options[$index]['image_url'] = null;
+        }
+    }
+
     public function addMatchingRow(): void
     {
         $nextIdx = count($this->leftItems) + 1;

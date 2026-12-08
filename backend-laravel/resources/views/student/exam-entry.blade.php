@@ -109,7 +109,7 @@
                     </li>
                     <li class="flex items-start gap-3">
                         <span class="w-6 h-6 rounded-full bg-amber-50 text-amber-700 font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">3</span>
-                        <span><strong>Single-Device Lock:</strong> Satu NISN hanya boleh aktif di 1 perangkat. Jika perangkat bermasalah, minta Pengawas melakukan <em>Reset Login</em>.</span>
+                        <span><strong>Single-Device Lock:</strong> Satu Nomor Absen hanya boleh aktif di 1 perangkat. Jika perangkat bermasalah, minta Pengawas melakukan <em>Reset Login</em>.</span>
                     </li>
                     <li class="flex items-start gap-3">
                         <span class="w-6 h-6 rounded-full bg-red-50 text-red-600 font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">4</span>

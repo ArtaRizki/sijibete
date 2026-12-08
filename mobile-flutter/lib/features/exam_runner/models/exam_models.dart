@@ -136,6 +136,8 @@ class ExamSessionData {
   final String className;
   final int durationMinutes;
   final String token;
+  final String? description;
+  final String? instructions;
 
   const ExamSessionData({
     required this.accessToken,
@@ -151,6 +153,8 @@ class ExamSessionData {
     required this.className,
     required this.durationMinutes,
     required this.token,
+    this.description,
+    this.instructions,
   });
 
   int get initialRemainingSeconds {
@@ -177,6 +181,8 @@ class ExamSessionData {
       className: schedule['class_name']?.toString() ?? '-',
       durationMinutes: (schedule['duration_minutes'] as num?)?.toInt() ?? 0,
       token: schedule['token']?.toString() ?? '',
+      description: schedule['description']?.toString(),
+      instructions: schedule['instructions']?.toString(),
     );
   }
 }
