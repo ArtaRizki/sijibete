@@ -737,10 +737,17 @@ echo 'SYNC_OK';
     Write-Host "  Super Admin  : admin@cbt.local / password" -ForegroundColor White
     Write-Host "  Admin Sekolah: adminsekolah@cbt.local / password" -ForegroundColor White
     Write-Host "  Guru / Walkel: guru@cbt.local / password" -ForegroundColor White
-    Write-Host "  Murid Demo   : NISN 12121213 | Token CBT26X" -ForegroundColor White
+    Write-Host "  Murid Demo   : No. Absen 12121213 | Token CBT26X" -ForegroundColor White
     Write-Host ""
-    Write-Host "  Untuk menjalankan lagi lain waktu, cukup klik 2x START_CBT.bat" -ForegroundColor Cyan
+    Write-Host "  Untuk menjalankan lagi   : klik 2x START_CBT.bat (atau ikon Desktop)" -ForegroundColor Cyan
+    Write-Host "  Untuk mematikan server   : klik 2x STOP_CBT.bat" -ForegroundColor Cyan
+    Write-Host "  Untuk backup soal/nilai  : klik 2x BACKUP_DATA.bat" -ForegroundColor Cyan
     Write-Host "=================================================================" -ForegroundColor Green
+
+    $shortcutScript = Join-Path $projectDir "scripts\create-shortcuts.ps1"
+    if (Test-Path $shortcutScript) {
+        try { & $shortcutScript -Silent } catch {}
+    }
 
     if (-not $SkipRun) {
         Set-Location $projectDir

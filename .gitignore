@@ -30,6 +30,7 @@ mobile-flutter/linux/flutter/ephemeral/
 mobile-flutter/macos/Flutter/ephemeral/
 
 # Local Test Recordings & Archives
+backups/
 test-recordings/
 deploy-infinityfree/
 setup-windows11.log
