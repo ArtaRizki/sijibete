@@ -449,8 +449,8 @@ Seluruh panel dilindungi middleware `auth` + `role:{super_admin|school_admin|tea
 | **Publik / Auth** | `/` | `/login` (Split-card login + tombol masuk murid), `/logout`, `/storage/{path}` (fallback penyajian gambar tanpa `symlink`) |
 | **Murid (Web)** | `/ujian/*` | `/ujian/masuk` (No. Absen + Token + penegakan jam ujian), `/ujian/kerjakan/{attempt}`, `POST .../save-answer`, `POST .../violation`, `POST .../submit`, `/ujian/selesai/{attempt}` |
 | **Super Admin** | `/super-admin/*` | `/dashboard` (metrik global + Chart.js donut), `/schools` (CRUD Sekolah + akun Admin Sekolah), `/soal` (Bank Soal lintas sekolah read-only), `/laporan` (Laporan Nilai lintas sekolah + Export `.xlsx`) |
-| **Admin Sekolah** | `/admin/*` | `/dashboard`, `/tahun-ajaran` (CRUD + aktivasi tunggal), `/mata-pelajaran`, `/data-guru` (+ Reset Password manual), `/data-kelas` (`I`–`XII` + Wali Kelas), `/jadwal-ujian` & `/jadwal-ujian/{period}`, `/petugas-soal`, `/monitoring`, `/nilai-murid` (+ Export `.xlsx`) |
-| **Guru** | `/guru/*` | `/dashboard`, `/jadwal-ujian` (Multi-Mapel per hari, Edit Jam, Generate Token unik), `/jadwal-ujian/{schedule}/detail` (Monitoring, Detail Jawaban, Koreksi Essay inline, & 4 Aksi Darurat), `/koreksi/{schedule}` (Koreksi Essay manual), `/buat-soal` (+ Buat Paket Soal Baru), `/buat-soal/{assignment}` (Blueprint), `/buat-soal/{assignment}/{blueprint}` (Editor WYSIWYG + Rumus Visual + **Import Instan `.docx`** + Preview Murid) |
+| **Admin Sekolah** | `/admin/*` | `/dashboard`, `/tahun-ajaran` (CRUD + aktivasi tunggal), `/mata-pelajaran`, `/data-guru` (+ Reset Password manual), `/data-kelas` (`I`–`XII` + Wali Kelas), `/data-murid` (CRUD Murid per kelas + Import Excel `.xlsx` + Tambah Kelas), `/jadwal-ujian` & `/jadwal-ujian/{period}`, `/petugas-soal`, `/monitoring`, `/nilai-murid` (+ Export `.xlsx`) |
+| **Guru** | `/guru/*` | `/dashboard`, `/jadwal-ujian` (Multi-Mapel per hari, Edit Jam, Hapus, Generate Token unik), `/jadwal-ujian/{schedule}/detail` (Monitoring, Detail Jawaban, Koreksi Essay inline, & 4 Aksi Darurat), `/koreksi/{schedule}` (Koreksi Essay manual), `/buat-soal` (+ Buat, Edit, Hapus Paket Soal), `/buat-soal/{assignment}` (Blueprint), `/buat-soal/{assignment}/{blueprint}` (Editor WYSIWYG + Rumus Visual + **Import Instan `.docx`** + Preview Murid) |
 | **Guru / Wali Kelas** | `/guru/walikelas/*` | `/walikelas/murid` (Semua kelas sekolah, + Tambah Kelas Baru, CRUD Murid `No. Absen`, Download Template `.xlsx` & Import Excel `nomor_absen`/`no_absen`/`nisn`), `/walikelas/nilai` (Rekap Nilai semua kelas + Export `.xlsx`) |
 
 ---
@@ -520,7 +520,7 @@ cbt-sekolah-antigravity-pack/
 │   │   └── Traits/               # BelongsToSchool (Multi-Tenant Global Scope)
 │   ├── database/migrations/      # 17 migrasi domain + add description/instructions + notifications + Sanctum
 │   ├── database/seeders/         # DatabaseSeeder + CbtDemoExamSeeder (10 soal 5 tipe, Token CBT26X)
-│   └── tests/Feature/            # 23 automated tests (194 assertions)
+│   └── tests/Feature/            # 26 automated tests (211 assertions)
 ├── mobile-flutter/               # Aplikasi Mobile Flutter (Android & Web target)
 ├── docs/                         # Blueprint, UAT Checklist, Panduan InfinityFree & Dokumentasi ini
 ├── deploy-infinityfree/          # (Ignored di Git) Paket siap upload Web-only + dump SQL
@@ -531,7 +531,7 @@ cbt-sekolah-antigravity-pack/
 ```
 
 ### Status Pengujian Terverifikasi
-- **Backend Automated Tests (`php artisan test`):** **23 passed, 194 assertions, 0 failed** (Multi-tenant isolation, Master data CRUD, Storage fallback, Paket soal + deskripsi/instruksi, Import `.docx` + gambar + numbering Word, Multi-jadwal mapel & rentang jam, Grading skala 100, Exam session, Single-Device Lock, Anti-Cheat 3/3, Monitoring detail jawaban & koreksi essay).
+- **Backend Automated Tests (`php artisan test`):** **26 passed, 211 assertions, 0 failed** (Multi-tenant isolation, Master data CRUD termasuk Data Murid Admin & Paket/Jadwal Guru, Storage fallback, Import `.docx` + gambar + numbering Word, Multi-jadwal mapel & rentang jam, Grading skala 100, Exam session, Single-Device Lock, Anti-Cheat 3/3, Monitoring detail jawaban & koreksi essay).
 - **Flutter Quality & Tests:** `flutter analyze --no-pub` (**0 issues**), `flutter test --no-pub` (**4/4 passed**).
 - **End-to-End Recording:** **14/14 skenario PASS** terekam dalam video MP4 (`test-recordings/01_*.mp4` s/d `14_*.mp4`).
 

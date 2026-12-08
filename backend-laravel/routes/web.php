@@ -99,6 +99,7 @@ Route::prefix('admin')
         Route::get('/mata-pelajaran', SubjectsIndex::class)->name('subjects');
         Route::get('/data-guru', TeachersIndex::class)->name('teachers');
         Route::get('/data-kelas', ClassesIndex::class)->name('classes');
+        Route::get('/data-murid', HomeroomStudentsIndex::class)->name('students');
 
         // Fase 3 & Fase 6 Penuh
         Route::get('/jadwal-ujian', ExamPeriodsIndex::class)->name('exam-schedules');

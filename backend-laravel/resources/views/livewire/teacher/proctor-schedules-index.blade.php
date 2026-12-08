@@ -201,6 +201,10 @@
                                    class="inline-flex rounded-lg bg-amber-100 text-amber-800 hover:bg-amber-200 px-2.5 py-1.5 text-xs font-semibold">
                                     Koreksi Essay
                                 </a>
+                                <button type="button" wire:click="confirmDelete({{ $schedule->id }})" data-testid="btn-delete-schedule-{{ $schedule->id }}"
+                                        class="rounded-lg bg-red-50 text-red-600 hover:bg-red-100 px-2.5 py-1.5 text-xs font-semibold cursor-pointer">
+                                    Hapus
+                                </button>
                             </td>
                         </tr>
                     @empty
@@ -212,4 +216,17 @@
             </table>
         </div>
     </div>
+
+    @if ($confirmingDeleteId)
+        <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" data-testid="modal-delete-proctor-schedule">
+            <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl">
+                <h3 class="text-base font-bold text-slate-800">Hapus Jadwal Ujian?</h3>
+                <p class="text-sm text-slate-600 mt-2">Yakin menghapus jadwal <strong>{{ $confirmingDeleteName }}</strong>?</p>
+                <div class="mt-5 flex justify-end gap-2">
+                    <button type="button" wire:click="cancelDelete" class="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-600 cursor-pointer">Batal</button>
+                    <button type="button" wire:click="deleteSchedule" data-testid="btn-confirm-delete-schedule" class="rounded-xl bg-red-600 hover:bg-red-700 text-white px-4 py-2 text-sm font-semibold cursor-pointer">Ya, Hapus</button>
+                </div>
+            </div>
+        </div>
+    @endif
 </div>

@@ -3,10 +3,15 @@
     <div class="cbt-hero-gradient rounded-2xl p-6 text-white shadow-md flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div>
             <span class="inline-flex rounded-full bg-white/15 px-3 py-0.5 text-xs font-semibold text-blue-50">
-                Wali Kelas &bull; {{ $currentClass->full_name }} ({{ $currentClass->academicYear?->name }} {{ ucfirst($currentClass->academicYear?->semester ?? '') }})
+                {{ auth()->user()?->isSchoolAdmin() ? 'Admin Sekolah' : 'Wali Kelas' }}
+                @if ($currentClass)
+                    &bull; {{ $currentClass->full_name }} ({{ $currentClass->academicYear?->name }} {{ ucfirst($currentClass->academicYear?->semester ?? '') }})
+                @endif
             </span>
-            <h1 class="text-xl sm:text-2xl font-bold mt-2">Data Murid Kelas {{ $currentClass->full_name }}</h1>
-            <p class="text-sm text-blue-100 mt-1">Tambah, ubah, hapus, atau impor murid massal via Excel (.xlsx) untuk kelas yang Anda wali.</p>
+            <h1 class="text-xl sm:text-2xl font-bold mt-2">
+                {{ $currentClass ? 'Data Murid Kelas ' . $currentClass->full_name : 'Data Murid' }}
+            </h1>
+            <p class="text-sm text-blue-100 mt-1">Tambah, ubah, hapus, atau impor murid massal via Excel (.xlsx) per kelas.</p>
         </div>
         <div class="flex flex-wrap gap-2 shrink-0">
             <button type="button" wire:click="downloadTemplate" data-testid="btn-download-student-template"
@@ -27,11 +32,15 @@
     <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 flex flex-wrap items-center justify-between gap-3">
         <div class="flex flex-wrap items-center gap-3">
             <label class="text-xs font-bold text-slate-700">Pilih Kelas:</label>
-            <select wire:model.live="selectedClassId" class="rounded-xl border border-slate-200 px-3 py-1.5 text-sm font-semibold text-[#0F295C]">
-                @foreach ($homeroomClasses as $cls)
-                    <option value="{{ $cls->id }}">Kelas {{ $cls->full_name }} ({{ $cls->enrollments_count }} murid)</option>
-                @endforeach
-            </select>
+            @if ($homeroomClasses->isNotEmpty())
+                <select wire:model.live="selectedClassId" class="rounded-xl border border-slate-200 px-3 py-1.5 text-sm font-semibold text-[#0F295C]">
+                    @foreach ($homeroomClasses as $cls)
+                        <option value="{{ $cls->id }}">Kelas {{ $cls->full_name }} ({{ $cls->enrollments_count }} murid)</option>
+                    @endforeach
+                </select>
+            @else
+                <span class="text-xs text-amber-700 font-medium">Belum ada kelas pada tahun ajaran aktif.</span>
+            @endif
         </div>
         <button type="button" wire:click="toggleClassForm"
                 class="rounded-xl bg-blue-50 hover:bg-blue-100 text-[#1976D2] font-semibold text-xs px-3.5 py-2 transition cursor-pointer">
@@ -157,7 +166,7 @@
     {{-- Tabel Murid --}}
     <div class="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
         <div class="p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <h2 class="text-base font-bold text-slate-800">Daftar Murid Kelas {{ $currentClass->full_name }}</h2>
+            <h2 class="text-base font-bold text-slate-800">{{ $currentClass ? 'Daftar Murid Kelas ' . $currentClass->full_name : 'Daftar Murid' }}</h2>
             <input type="text" wire:model.live.debounce.300ms="search" data-testid="input-search-student" placeholder="Cari No. Absen atau nama murid..."
                    class="w-full sm:w-72 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2 text-sm focus:bg-white focus:border-[#1976D2] outline-none">
         </div>

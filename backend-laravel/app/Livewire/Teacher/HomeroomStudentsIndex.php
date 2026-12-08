@@ -65,14 +65,18 @@ class HomeroomStudentsIndex extends Component
             ->get();
     }
 
-    protected function getCurrentClass(): SchoolClass
+    protected function getCurrentClass(): ?SchoolClass
     {
+        if (! $this->selectedClassId) {
+            return null;
+        }
+
         return SchoolClass::query()
             ->with('academicYear')
             ->where('id', $this->selectedClassId)
             ->where('school_id', auth()->user()->school_id)
             ->whereHas('academicYear', fn ($q) => $q->where('is_active', true))
-            ->firstOrFail();
+            ->first();
     }
 
     public function toggleClassForm(): void
@@ -121,7 +125,7 @@ class HomeroomStudentsIndex extends Component
                 'name' => $rombel,
             ],
             [
-                'homeroom_teacher_id' => $user->id,
+                'homeroom_teacher_id' => $user->isTeacher() ? $user->id : null,
             ]
         );
 
@@ -177,6 +181,11 @@ class HomeroomStudentsIndex extends Component
     {
         $schoolId = auth()->user()->school_id;
         $currentClass = $this->getCurrentClass();
+        if (! $currentClass) {
+            $this->addError('nisn', 'Buat atau pilih kelas terlebih dahulu sebelum menambahkan murid.');
+
+            return;
+        }
 
         $this->validate([
             'nisn' => [
@@ -330,6 +339,11 @@ class HomeroomStudentsIndex extends Component
         ]);
 
         $currentClass = $this->getCurrentClass();
+        if (! $currentClass) {
+            $this->addError('importFile', 'Buat atau pilih kelas terlebih dahulu sebelum mengimpor murid.');
+
+            return;
+        }
         $importer = new StudentsImport(
             schoolId: (int) auth()->user()->school_id,
             classId: (int) $currentClass->id,
@@ -363,25 +377,34 @@ class HomeroomStudentsIndex extends Component
         $homeroomClasses = $this->getHomeroomClasses();
         $currentClass = $this->getCurrentClass();
 
-        $students = Student::query()
-            ->whereHas('enrollments', fn ($q) => $q->where('class_id', $currentClass->id))
-            ->when($this->search !== '', function ($q): void {
-                $term = '%' . trim($this->search) . '%';
-                $q->where(function ($sub) use ($term): void {
-                    $sub->where('nisn', 'like', $term)
-                        ->orWhere('name', 'like', $term);
-                });
-            })
-            ->orderBy('name')
-            ->paginate(10);
+        if (! $currentClass && $homeroomClasses->isNotEmpty()) {
+            $currentClass = $homeroomClasses->first();
+            $this->selectedClassId = $currentClass->id;
+        }
+
+        $students = $currentClass
+            ? Student::query()
+                ->whereHas('enrollments', fn ($q) => $q->where('class_id', $currentClass->id))
+                ->when($this->search !== '', function ($q): void {
+                    $term = '%' . trim($this->search) . '%';
+                    $q->where(function ($sub) use ($term): void {
+                        $sub->where('nisn', 'like', $term)
+                            ->orWhere('name', 'like', $term);
+                    });
+                })
+                ->orderBy('name')
+                ->paginate(10)
+            : Student::query()->whereRaw('1 = 0')->paginate(10);
+
+        $isAdmin = auth()->user()?->isSchoolAdmin() ?? false;
 
         return view('livewire.teacher.homeroom-students-index', [
             'homeroomClasses' => $homeroomClasses,
             'currentClass' => $currentClass,
             'students' => $students,
         ])->layoutData([
-            'title' => 'Data Murid (Wali Kelas)',
-            'breadcrumb' => 'Wali Kelas / Data Murid',
+            'title' => $isAdmin ? 'Data Murid (Admin Sekolah)' : 'Data Murid (Wali Kelas)',
+            'breadcrumb' => $isAdmin ? 'Data Murid' : 'Wali Kelas / Data Murid',
         ]);
     }
 }

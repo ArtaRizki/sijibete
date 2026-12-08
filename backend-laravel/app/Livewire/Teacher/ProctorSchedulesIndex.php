@@ -17,6 +17,8 @@ class ProctorSchedulesIndex extends Component
 {
     public bool $showForm = false;
     public ?int $editingId = null;
+    public ?int $confirmingDeleteId = null;
+    public string $confirmingDeleteName = '';
 
     public string $exam_period_id = '';
     public string $subject_id = '';
@@ -165,6 +167,42 @@ class ProctorSchedulesIndex extends Component
 
         $token = $tokenService->issueToken($schedule, auth()->user());
         session()->flash('success', "Token ujian 6 karakter berhasil dibuat: {$token}");
+    }
+
+    public function confirmDelete(int $scheduleId): void
+    {
+        $schedule = ExamSchedule::query()
+            ->with(['subject', 'schoolClass'])
+            ->where('proctor_id', auth()->id())
+            ->findOrFail($scheduleId);
+
+        $this->confirmingDeleteId = $schedule->id;
+        $this->confirmingDeleteName = ($schedule->subject?->name ?? 'Jadwal') . ' — Kelas ' . ($schedule->schoolClass?->full_name ?? '-');
+    }
+
+    public function cancelDelete(): void
+    {
+        $this->confirmingDeleteId = null;
+        $this->confirmingDeleteName = '';
+    }
+
+    public function deleteSchedule(): void
+    {
+        if (! $this->confirmingDeleteId) {
+            return;
+        }
+
+        $schedule = ExamSchedule::query()
+            ->where('proctor_id', auth()->id())
+            ->findOrFail($this->confirmingDeleteId);
+
+        if ((int) $this->editingId === (int) $schedule->id) {
+            $this->resetForm();
+        }
+
+        $schedule->delete();
+        $this->cancelDelete();
+        session()->flash('success', 'Jadwal ujian berhasil dihapus (Soft Delete).');
     }
 
     public function render()

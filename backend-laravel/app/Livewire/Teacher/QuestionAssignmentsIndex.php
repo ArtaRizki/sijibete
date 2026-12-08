@@ -4,6 +4,7 @@ namespace App\Livewire\Teacher;
 
 use App\Models\AcademicYear;
 use App\Models\ExamPeriod;
+use App\Models\ExamSchedule;
 use App\Models\QuestionAssignment;
 use App\Models\QuestionBank;
 use App\Models\SchoolClass;
@@ -16,6 +17,10 @@ use Livewire\Component;
 class QuestionAssignmentsIndex extends Component
 {
     public bool $showCreateForm = false;
+    public ?int $editingId = null;
+    public ?int $confirmingDeleteId = null;
+    public string $confirmingDeleteName = '';
+
     public string $exam_period_name = '';
     public string $subject_name = '';
     public string $class_grade = '';
@@ -52,14 +57,73 @@ class QuestionAssignmentsIndex extends Component
         '6',
     ];
 
+    public function toggleForm(): void
+    {
+        if ($this->showCreateForm) {
+            $this->resetForm();
+        } else {
+            $this->resetForm();
+            $this->showCreateForm = true;
+        }
+    }
+
+    public function resetForm(): void
+    {
+        $this->resetValidation();
+        $this->editingId = null;
+        $this->exam_period_name = '';
+        $this->subject_name = '';
+        $this->class_grade = '';
+        $this->title = '';
+        $this->description = '';
+        $this->instructions = '';
+        $this->showCreateForm = false;
+    }
+
+    public function editAssignment(int $assignmentId): void
+    {
+        $assignment = QuestionAssignment::query()
+            ->with(['examPeriod', 'subject', 'schoolClass', 'questionBank'])
+            ->where('teacher_id', auth()->id())
+            ->findOrFail($assignmentId);
+
+        $this->resetValidation();
+        $this->editingId = $assignment->id;
+        $this->exam_period_name = (string) ($assignment->examPeriod?->name ?? '');
+        $this->subject_name = (string) ($assignment->subject?->name ?? '');
+        $this->class_grade = (string) ($assignment->schoolClass?->grade_level ?? '');
+        $this->title = (string) ($assignment->questionBank?->title ?? '');
+        $this->description = (string) ($assignment->questionBank?->description ?? '');
+        $this->instructions = (string) ($assignment->questionBank?->instructions ?? '');
+        $this->showCreateForm = true;
+    }
+
     public function createAssignment(): void
+    {
+        $this->saveAssignment();
+    }
+
+    public function saveAssignment(): void
     {
         $user = auth()->user();
 
+        $allowedExamTypes = array_values(array_unique(array_merge(
+            self::EXAM_TYPE_OPTIONS,
+            $this->editingId && $this->exam_period_name !== '' ? [$this->exam_period_name] : []
+        )));
+        $allowedSubjects = array_values(array_unique(array_merge(
+            self::SUBJECT_OPTIONS,
+            $this->editingId && $this->subject_name !== '' ? [$this->subject_name] : []
+        )));
+        $allowedClasses = array_values(array_unique(array_merge(
+            self::CLASS_OPTIONS,
+            $this->editingId && $this->class_grade !== '' ? [$this->class_grade] : []
+        )));
+
         $validated = $this->validate([
-            'exam_period_name' => ['required', 'string', 'in:' . implode(',', self::EXAM_TYPE_OPTIONS)],
-            'subject_name' => ['required', 'string', 'in:' . implode(',', self::SUBJECT_OPTIONS)],
-            'class_grade' => ['required', 'string', 'in:' . implode(',', self::CLASS_OPTIONS)],
+            'exam_period_name' => ['required', 'string', 'in:' . implode(',', $allowedExamTypes)],
+            'subject_name' => ['required', 'string', 'in:' . implode(',', $allowedSubjects)],
+            'class_grade' => ['required', 'string', 'in:' . implode(',', $allowedClasses)],
             'title' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:1000'],
             'instructions' => ['nullable', 'string', 'max:2000'],
@@ -129,44 +193,130 @@ class QuestionAssignmentsIndex extends Component
                 ]);
             }
 
-            $questionBank = QuestionBank::query()->create([
-                'school_id' => $user->school_id,
-                'subject_id' => $subject->id,
-                'grade_level' => $validated['class_grade'],
-                'title' => trim($validated['title']),
-                'description' => trim((string) ($validated['description'] ?? '')) ?: null,
-                'instructions' => trim((string) ($validated['instructions'] ?? '')) ?: null,
-                'created_by' => $user->id,
-            ]);
+            $cleanDesc = trim((string) ($validated['description'] ?? '')) ?: null;
+            $cleanInstr = trim((string) ($validated['instructions'] ?? '')) ?: null;
 
-            $assignment = QuestionAssignment::query()->firstOrCreate(
-                [
+            if ($this->editingId) {
+                $assignment = QuestionAssignment::query()
+                    ->with('questionBank')
+                    ->where('teacher_id', $user->id)
+                    ->findOrFail($this->editingId);
+
+                $assignment->update([
                     'exam_period_id' => $examPeriod->id,
                     'subject_id' => $subject->id,
                     'class_id' => $schoolClass->id,
-                ],
-                [
-                    'question_bank_id' => $questionBank->id,
-                    'teacher_id' => $user->id,
-                ]
-            );
-
-            if ((int) $assignment->teacher_id !== (int) $user->id) {
-                $assignment->update(['teacher_id' => $user->id]);
-            }
-
-            if ($assignment->question_bank_id !== $questionBank->id && $assignment->questionBank) {
-                $assignment->questionBank->update([
-                    'title' => trim($validated['title']),
-                    'description' => trim((string) ($validated['description'] ?? '')) ?: null,
-                    'instructions' => trim((string) ($validated['instructions'] ?? '')) ?: null,
                 ]);
-                $questionBank->delete();
+
+                if ($assignment->questionBank) {
+                    $assignment->questionBank->update([
+                        'subject_id' => $subject->id,
+                        'grade_level' => $validated['class_grade'],
+                        'title' => trim($validated['title']),
+                        'description' => $cleanDesc,
+                        'instructions' => $cleanInstr,
+                    ]);
+                }
+
+                session()->flash('success', 'Paket soal berhasil diperbarui.');
+            } else {
+                $questionBank = QuestionBank::query()->create([
+                    'school_id' => $user->school_id,
+                    'subject_id' => $subject->id,
+                    'grade_level' => $validated['class_grade'],
+                    'title' => trim($validated['title']),
+                    'description' => $cleanDesc,
+                    'instructions' => $cleanInstr,
+                    'created_by' => $user->id,
+                ]);
+
+                $assignment = QuestionAssignment::query()->firstOrCreate(
+                    [
+                        'exam_period_id' => $examPeriod->id,
+                        'subject_id' => $subject->id,
+                        'class_id' => $schoolClass->id,
+                    ],
+                    [
+                        'question_bank_id' => $questionBank->id,
+                        'teacher_id' => $user->id,
+                    ]
+                );
+
+                if ((int) $assignment->teacher_id !== (int) $user->id) {
+                    $assignment->update(['teacher_id' => $user->id]);
+                }
+
+                if ($assignment->question_bank_id !== $questionBank->id && $assignment->questionBank) {
+                    $assignment->questionBank->update([
+                        'title' => trim($validated['title']),
+                        'description' => $cleanDesc,
+                        'instructions' => $cleanInstr,
+                    ]);
+                    $questionBank->delete();
+                }
+
+                session()->flash('success', 'Paket soal baru berhasil dibuat. Silakan kelola blueprint dan butir soalnya.');
             }
         });
 
-        $this->reset(['exam_period_name', 'subject_name', 'class_grade', 'title', 'description', 'instructions', 'showCreateForm']);
-        session()->flash('success', 'Paket soal baru berhasil dibuat. Silakan kelola blueprint dan butir soalnya.');
+        $this->resetForm();
+    }
+
+    public function confirmDelete(int $assignmentId): void
+    {
+        $assignment = QuestionAssignment::query()
+            ->with(['questionBank', 'subject', 'schoolClass'])
+            ->where('teacher_id', auth()->id())
+            ->findOrFail($assignmentId);
+
+        $this->confirmingDeleteId = $assignment->id;
+        $this->confirmingDeleteName = ($assignment->questionBank?->title ?? $assignment->subject?->name ?? 'Paket Soal')
+            . ' (' . ($assignment->subject?->name ?? '-') . ' - Kelas ' . ($assignment->schoolClass?->full_name ?? '-') . ')';
+    }
+
+    public function cancelDelete(): void
+    {
+        $this->confirmingDeleteId = null;
+        $this->confirmingDeleteName = '';
+    }
+
+    public function deleteAssignment(): void
+    {
+        if (! $this->confirmingDeleteId) {
+            return;
+        }
+
+        $user = auth()->user();
+
+        DB::transaction(function () use ($user): void {
+            $assignment = QuestionAssignment::query()
+                ->where('teacher_id', $user->id)
+                ->findOrFail($this->confirmingDeleteId);
+
+            $bankId = $assignment->question_bank_id;
+
+            if ((int) $this->editingId === (int) $assignment->id) {
+                $this->resetForm();
+            }
+
+            $assignment->delete();
+
+            if ($bankId) {
+                $stillUsedByAssignment = QuestionAssignment::query()
+                    ->where('question_bank_id', $bankId)
+                    ->exists();
+                $stillUsedBySchedule = ExamSchedule::query()
+                    ->where('question_bank_id', $bankId)
+                    ->exists();
+
+                if (! $stillUsedByAssignment && ! $stillUsedBySchedule) {
+                    QuestionBank::query()->whereKey($bankId)->delete();
+                }
+            }
+        });
+
+        $this->cancelDelete();
+        session()->flash('success', 'Paket soal berhasil dihapus (Soft Delete).');
     }
 
     public function render()
@@ -181,11 +331,24 @@ class QuestionAssignmentsIndex extends Component
             ->latest()
             ->get();
 
+        $examTypeOptions = array_values(array_unique(array_merge(
+            self::EXAM_TYPE_OPTIONS,
+            $this->editingId && $this->exam_period_name !== '' ? [$this->exam_period_name] : []
+        )));
+        $subjectOptions = array_values(array_unique(array_merge(
+            self::SUBJECT_OPTIONS,
+            $this->editingId && $this->subject_name !== '' ? [$this->subject_name] : []
+        )));
+        $classOptions = array_values(array_unique(array_merge(
+            self::CLASS_OPTIONS,
+            $this->editingId && $this->class_grade !== '' ? [$this->class_grade] : []
+        )));
+
         return view('livewire.teacher.question-assignments-index', [
             'assignments' => $assignments,
-            'examTypeOptions' => self::EXAM_TYPE_OPTIONS,
-            'subjectOptions' => self::SUBJECT_OPTIONS,
-            'classOptions' => self::CLASS_OPTIONS,
+            'examTypeOptions' => $examTypeOptions,
+            'subjectOptions' => $subjectOptions,
+            'classOptions' => $classOptions,
         ])->layoutData([
             'title' => 'Buat Soal — Penugasan Saya',
             'breadcrumb' => 'Buat Soal',
