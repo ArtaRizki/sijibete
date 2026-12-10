@@ -4,13 +4,16 @@ namespace Tests\Feature;
 
 use App\Livewire\Shared\ExamMonitoring;
 use App\Livewire\Teacher\EssayGrading;
+use App\Livewire\Teacher\QuestionEditor;
 use App\Livewire\Teacher\StudentGradesIndex;
 use App\Models\AcademicYear;
 use App\Models\ExamAttempt;
 use App\Models\ExamPeriod;
 use App\Models\ExamSchedule;
 use App\Models\Question;
+use App\Models\QuestionAssignment;
 use App\Models\QuestionBank;
+use App\Models\QuestionBlueprint;
 use App\Models\School;
 use App\Models\SchoolClass;
 use App\Models\Student;
@@ -204,5 +207,118 @@ class PercentageGradingFormulaTest extends TestCase
         Livewire::test(StudentGradesIndex::class)
             ->call('openDetailModal', $attempt->id)
             ->assertStatus(404);
+    }
+
+    public function test_essay_with_exact_answer_auto_grades_case_insensitively_and_allows_teacher_override(): void
+    {
+        $school = School::query()->create(['name' => 'SD Essay Auto', 'npsn' => '44556677', 'address' => 'Jl. C']);
+        $year = AcademicYear::query()->create(['school_id' => $school->id, 'name' => '2026/2027', 'semester' => 'ganjil', 'is_active' => true]);
+        $teacher = User::factory()->create(['school_id' => $school->id, 'role' => 'teacher', 'is_active' => true]);
+        $period = ExamPeriod::query()->create(['school_id' => $school->id, 'academic_year_id' => $year->id, 'name' => 'PSAS', 'exam_type' => 'pas', 'start_date' => today(), 'end_date' => today()->addDay()]);
+        $subject = Subject::query()->create(['school_id' => $school->id, 'code' => 'IPA', 'name' => 'IPA']);
+        $class = SchoolClass::query()->create(['school_id' => $school->id, 'academic_year_id' => $year->id, 'grade_level' => '4', 'name' => 'A']);
+        $bank = QuestionBank::query()->create(['school_id' => $school->id, 'subject_id' => $subject->id, 'grade_level' => '4', 'title' => 'Bank IPA', 'created_by' => $teacher->id]);
+
+        $assignment = QuestionAssignment::query()->create([
+            'exam_period_id' => $period->id,
+            'teacher_id' => $teacher->id,
+            'subject_id' => $subject->id,
+            'class_id' => $class->id,
+            'question_bank_id' => $bank->id,
+        ]);
+        $blueprint = QuestionBlueprint::query()->create([
+            'assignment_id' => $assignment->id,
+            'question_type' => 'essay',
+            'target_count' => 1,
+            'weight_score' => 80,
+            'scoring_mode' => 'partial',
+        ]);
+
+        $this->actingAs($teacher);
+
+        // Guru membuat soal essay cukup isi "Jawaban Benar" tanpa wajib rubrik
+        Livewire::test(QuestionEditor::class, ['assignment' => $assignment, 'blueprint' => $blueprint])
+            ->set('question_text', '<p>siapa namamu</p>')
+            ->set('points', '8')
+            ->set('essayExactAnswer', 'Arta')
+            ->set('essayRubric', '')
+            ->call('saveQuestion')
+            ->assertHasNoErrors();
+
+        $essayQ = Question::query()->where('blueprint_id', $blueprint->id)->firstOrFail();
+        $this->assertSame('Arta', $essayQ->answer_key_json['exact_answer']);
+
+        $schedule = ExamSchedule::query()->create([
+            'exam_period_id' => $period->id,
+            'subject_id' => $subject->id,
+            'class_id' => $class->id,
+            'question_bank_id' => $bank->id,
+            'proctor_id' => $teacher->id,
+            'exam_date' => today(),
+            'start_time' => '08:00:00',
+            'end_time' => '10:00:00',
+            'duration_minutes' => 60,
+            'passing_grade' => 75,
+            'status' => 'active',
+        ]);
+
+        // Murid 1 menjawab dengan huruf acak & spasi ("  aRtA ") -> Otomatis Benar (100.00)
+        $student1 = Student::query()->create(['school_id' => $school->id, 'nisn' => '01', 'name' => 'Murid Benar', 'gender' => 'L', 'is_active' => true]);
+        StudentClassEnrollment::query()->create(['student_id' => $student1->id, 'class_id' => $class->id, 'academic_year_id' => $year->id]);
+        $attempt1 = ExamAttempt::query()->create([
+            'exam_schedule_id' => $schedule->id,
+            'student_id' => $student1->id,
+            'attempt_number' => 1,
+            'question_order_json' => [$essayQ->id],
+            'started_at' => now()->subMinutes(5),
+            'expires_at' => now()->addMinutes(55),
+            'submitted_at' => now(),
+            'status' => 'submitted',
+        ]);
+        $ans1 = StudentAnswer::query()->create(['exam_attempt_id' => $attempt1->id, 'question_id' => $essayQ->id, 'answer_json' => ['text' => '  aRtA ']]);
+
+        $grading = app(GradingService::class);
+        $grading->recalculateAttempt($attempt1);
+
+        $this->assertTrue($ans1->fresh()->is_correct);
+        $this->assertEquals(8.0, (float) $ans1->fresh()->score_awarded);
+        $this->assertNull($ans1->fresh()->graded_by);
+        $this->assertEquals(100.0, (float) $attempt1->fresh()->total_score);
+
+        // Murid 2 menjawab salah ("budi") -> Otomatis Salah (0.00), lalu Guru override jadi Benar!
+        $student2 = Student::query()->create(['school_id' => $school->id, 'nisn' => '02', 'name' => 'Murid Salah', 'gender' => 'P', 'is_active' => true]);
+        StudentClassEnrollment::query()->create(['student_id' => $student2->id, 'class_id' => $class->id, 'academic_year_id' => $year->id]);
+        $attempt2 = ExamAttempt::query()->create([
+            'exam_schedule_id' => $schedule->id,
+            'student_id' => $student2->id,
+            'attempt_number' => 1,
+            'question_order_json' => [$essayQ->id],
+            'started_at' => now()->subMinutes(5),
+            'expires_at' => now()->addMinutes(55),
+            'submitted_at' => now(),
+            'status' => 'submitted',
+        ]);
+        $ans2 = StudentAnswer::query()->create(['exam_attempt_id' => $attempt2->id, 'question_id' => $essayQ->id, 'answer_json' => ['text' => 'budi']]);
+
+        $grading->recalculateAttempt($attempt2);
+        $this->assertFalse($ans2->fresh()->is_correct);
+        $this->assertEquals(0.0, (float) $attempt2->fresh()->total_score);
+
+        // Guru membuka Nilai Murid -> preview jawaban "budi" & ubah jadi Benar
+        Livewire::test(StudentGradesIndex::class)
+            ->call('openDetailModal', $attempt2->id)
+            ->assertSee('budi')
+            ->assertSee('Ubah jadi Benar (+8)')
+            ->call('setEssayCorrectness', $essayQ->id, true)
+            ->assertHasNoErrors();
+
+        $this->assertTrue($ans2->fresh()->is_correct);
+        $this->assertEquals($teacher->id, $ans2->fresh()->graded_by);
+        $this->assertEquals(100.0, (float) $attempt2->fresh()->total_score);
+
+        // Hitung ulang berikutnya tetap mempertahankan keputusan guru
+        $grading->recalculateAttempt($attempt2);
+        $this->assertTrue($ans2->fresh()->is_correct);
+        $this->assertEquals(100.0, (float) $attempt2->fresh()->total_score);
     }
 }

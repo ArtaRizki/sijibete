@@ -126,6 +126,13 @@ class GradingService
 
         return $items;
     }
+    public static function normalizeEssayAnswerText(?string $text): string
+    {
+        $collapsed = preg_replace('/\s+/', ' ', trim((string) $text)) ?? '';
+
+        return mb_strtolower($collapsed, 'UTF-8');
+    }
+
     /**
      * Hitung skor otomatis untuk satu jawaban murid berdasarkan tipe soal & scoring_mode.
      */
@@ -139,11 +146,22 @@ class GradingService
         $scoringMode = $question->blueprint?->scoring_mode ?? 'partial';
 
         if ($type === 'essay') {
-            // Essay dinilai manual oleh guru; pertahankan jika sudah dikoreksi
+            // Jika guru sudah menilai manual (graded_by !== null), pertahankan nilai guru.
             if ($answer->graded_by === null) {
-                $answer->is_correct = null;
-                $answer->score_awarded = 0;
-                $answer->save();
+                $exactAnswer = trim((string) ($key['exact_answer'] ?? ''));
+                if ($exactAnswer !== '') {
+                    $studentText = (string) ($studentData['text'] ?? '');
+                    $isMatch = $studentText !== ''
+                        && self::normalizeEssayAnswerText($studentText) === self::normalizeEssayAnswerText($exactAnswer);
+
+                    $answer->is_correct = $isMatch;
+                    $answer->score_awarded = $isMatch ? round($points, 2) : 0.0;
+                    $answer->save();
+                } else {
+                    $answer->is_correct = null;
+                    $answer->score_awarded = 0;
+                    $answer->save();
+                }
             }
 
             return $answer;

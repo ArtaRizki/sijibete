@@ -39,6 +39,7 @@ class QuestionEditor extends Component
     public array $matchingPairs = [];
 
     // Essay
+    public string $essayExactAnswer = '';
     public string $essayRubric = '';
 
     // Preview Modal
@@ -107,6 +108,7 @@ class QuestionEditor extends Component
             $this->matchingPairs = ['L1' => 'R1', 'L2' => 'R2', 'L3' => 'R3'];
         } else {
             $this->options = [];
+            $this->essayExactAnswer = '';
             $this->essayRubric = '';
         }
 
@@ -294,7 +296,11 @@ class QuestionEditor extends Component
                         $answerKeyJson = ['correct' => (string) ($item['correct_single'] ?? ($optionsJson[0]['id'] ?? 'A'))];
                     }
                 } elseif ($type === 'essay') {
-                    $answerKeyJson = ['rubric' => trim((string) ($item['essay_rubric'] ?? ''))];
+                    $exact = trim((string) ($item['essay_exact_answer'] ?? ''));
+                    $answerKeyJson = [
+                        'rubric' => trim((string) ($item['essay_rubric'] ?? '')),
+                        'exact_answer' => $exact !== '' ? $exact : null,
+                    ];
                 }
 
                 $html = '';
@@ -449,13 +455,16 @@ class QuestionEditor extends Component
             }
             $answerKeyJson = ['pairs' => $pairs];
         } elseif ($type === 'essay') {
-            if (trim($this->essayRubric) === '') {
-                $this->addError('essayRubric', 'Rubrik / pedoman penskoran guru wajib diisi.');
+            if (trim($this->essayExactAnswer) === '' && trim($this->essayRubric) === '') {
+                $this->addError('essayExactAnswer', 'Isi minimal Jawaban Benar (Auto-Koreksi) atau Rubrik penilaian guru.');
 
                 return;
             }
             $optionsJson = null;
-            $answerKeyJson = ['rubric' => trim($this->essayRubric)];
+            $answerKeyJson = [
+                'rubric' => trim($this->essayRubric),
+                'exact_answer' => trim($this->essayExactAnswer) !== '' ? trim($this->essayExactAnswer) : null,
+            ];
         }
 
         // Embed gambar soal utama sebagai tag <img> dengan path relatif jika diunggah
@@ -520,6 +529,7 @@ class QuestionEditor extends Component
             $this->rightItems = $q->options_json['right'] ?? [];
             $this->matchingPairs = $q->answer_key_json['pairs'] ?? [];
         } elseif ($q->question_type === 'essay') {
+            $this->essayExactAnswer = (string) ($q->answer_key_json['exact_answer'] ?? '');
             $this->essayRubric = (string) ($q->answer_key_json['rubric'] ?? '');
         }
 

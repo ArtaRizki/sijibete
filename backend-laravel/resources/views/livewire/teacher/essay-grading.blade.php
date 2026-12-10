@@ -26,8 +26,8 @@
                         <p class="font-bold text-slate-800">{{ $answer->examAttempt?->student?->name }} <span class="font-normal text-slate-500">(No. Absen: {{ $answer->examAttempt?->student?->nisn }})</span></p>
                         <p class="text-xs text-slate-500">Total Nilai Sesi Saat Ini: <strong>{{ number_format((float) ($answer->examAttempt?->total_score ?? 0), 2) }}</strong> (KKM {{ number_format((float) $schedule->passing_grade, 0) }})</p>
                     </div>
-                    <span class="inline-flex rounded-full px-3 py-1 text-xs font-bold {{ $answer->graded_by ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800' }}">
-                        {{ $answer->graded_by ? 'Sudah Dikoreksi' : 'Belum Dikoreksi' }}
+                    <span class="inline-flex rounded-full px-3 py-1 text-xs font-bold {{ $answer->graded_by ? 'bg-emerald-100 text-emerald-700' : ($answer->is_correct !== null ? 'bg-blue-100 text-blue-800' : 'bg-amber-100 text-amber-800') }}">
+                        {{ $answer->graded_by ? 'Sudah Dikoreksi Guru' : ($answer->is_correct !== null ? 'Dinilai Otomatis' : 'Belum Dikoreksi') }}
                     </span>
                 </div>
 
@@ -37,10 +37,19 @@
                         <div class="text-slate-800 cbt-rich-content">{!! $answer->question?->question_text !!}</div>
                     </div>
 
-                    <div class="rounded-xl bg-emerald-50/70 p-3.5 border border-emerald-200/70">
-                        <p class="text-[11px] font-bold uppercase text-emerald-700 mb-1">Rubrik / Pedoman Penskoran Guru</p>
-                        <p class="text-emerald-900">{{ $answer->question?->answer_key_json['rubric'] ?? '-' }}</p>
-                    </div>
+                    @if (! empty($answer->question?->answer_key_json['exact_answer']))
+                        <div class="rounded-xl bg-blue-50/80 p-3.5 border border-blue-200/70">
+                            <p class="text-[11px] font-bold uppercase text-[#0F295C] mb-1">Kunci Jawaban Otomatis (Tidak Peka Huruf Besar/Kecil)</p>
+                            <p class="text-slate-800 font-semibold">{{ $answer->question->answer_key_json['exact_answer'] }}</p>
+                        </div>
+                    @endif
+
+                    @if (! empty($answer->question?->answer_key_json['rubric']))
+                        <div class="rounded-xl bg-emerald-50/70 p-3.5 border border-emerald-200/70">
+                            <p class="text-[11px] font-bold uppercase text-emerald-700 mb-1">Rubrik / Pedoman Penskoran Guru</p>
+                            <p class="text-emerald-900">{{ $answer->question?->answer_key_json['rubric'] ?? '-' }}</p>
+                        </div>
+                    @endif
 
                     <div class="rounded-xl bg-blue-50/50 p-3.5 border border-blue-200/70">
                         <p class="text-[11px] font-bold uppercase text-[#1976D2] mb-1">Jawaban Murid</p>

@@ -198,7 +198,10 @@ class StudentGradesIndex extends Component
 
                 $essayTotal = $essayQIds->count();
                 $gradedEssayCount = $essayTotal > 0
-                    ? $attempt->answers->whereIn('question_id', $essayQIds)->whereNotNull('graded_by')->count()
+                    ? $attempt->answers
+                        ->whereIn('question_id', $essayQIds)
+                        ->filter(fn ($a) => $a->graded_by !== null || $a->is_correct !== null)
+                        ->count()
                     : 0;
 
                 return [

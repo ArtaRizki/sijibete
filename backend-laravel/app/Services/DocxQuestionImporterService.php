@@ -389,6 +389,7 @@ class DocxQuestionImporterService
                 'options' => [],
                 'correct_single' => '',
                 'correct_multiple' => [],
+                'essay_exact_answer' => '',
                 'essay_rubric' => '',
             ];
         };
@@ -401,7 +402,11 @@ class DocxQuestionImporterService
             $numId = $p['num_id'] ?? null;
 
             // 1. Cek baris Kunci / Jawaban
-            if ($current && preg_match('/^(?:kunci(?:\s+jawaban)?|jawaban)\s*[:=]\s*(.+)$/i', $text, $m)) {
+            if ($current && preg_match('/^(?:kunci(?:\s+jawaban)?|jawaban(?:\s+benar)?)\s*[:=]\s*(.+)$/i', $text, $m)) {
+                if ($questionType === 'essay') {
+                    $current['essay_exact_answer'] = trim($m[1]);
+                    continue;
+                }
                 $rawKey = strtoupper(trim($m[1]));
                 preg_match_all('/[A-F]/', $rawKey, $letters);
                 $found = array_values(array_unique($letters[0] ?? []));

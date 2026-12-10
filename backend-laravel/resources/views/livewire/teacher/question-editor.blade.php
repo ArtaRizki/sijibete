@@ -397,12 +397,29 @@
                     </div>
                 </div>
             @elseif ($blueprint->question_type === 'essay')
-                <div class="pt-2 border-t border-slate-100">
-                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">Rubrik / Pedoman Penskoran Guru *</label>
-                    <textarea wire:model="essayRubric" rows="3" data-testid="input-essay-rubric"
-                              placeholder="Tuliskan poin-poin kunci penilaian untuk membantu koreksi manual..."
-                              class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"></textarea>
-                    @error('essayRubric') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
+                <div class="pt-2 border-t border-slate-100 space-y-4">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1.5">
+                            Jawaban Benar (Auto-Koreksi, Tidak Peka Huruf Besar/Kecil)
+                        </label>
+                        <input type="text" wire:model="essayExactAnswer" data-testid="input-essay-exact-answer"
+                               placeholder="Contoh: arta (kosongkan jika hanya koreksi manual guru)"
+                               class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm">
+                        <p class="text-[11px] text-slate-500 mt-1">
+                            Jika diisi, jawaban murid otomatis dinilai <strong>Benar / Salah</strong> tanpa membedakan huruf besar/kecil (misal <code>Arta</code> = <code>arta</code>). Guru tetap bisa melihat detail jawaban &amp; mengubah status Benar/Salah di menu <em>Nilai Murid</em> atau <em>Monitoring</em>.
+                        </p>
+                        @error('essayExactAnswer') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1.5">
+                            Rubrik / Pedoman Penskoran Guru <span class="font-normal text-slate-400">(Opsional jika Jawaban Benar di atas sudah diisi)</span>
+                        </label>
+                        <textarea wire:model="essayRubric" rows="3" data-testid="input-essay-rubric"
+                                  placeholder="Tuliskan poin-poin kunci penilaian untuk membantu koreksi manual..."
+                                  class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"></textarea>
+                        @error('essayRubric') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
+                    </div>
                 </div>
             @endif
 
@@ -582,9 +599,18 @@
                         </div>
                         <div class="text-sm text-slate-800 cbt-rich-content">{!! $q->question_text !!}</div>
                         @if ($q->question_type === 'essay')
-                            <p class="text-xs text-emerald-700 bg-emerald-50 rounded-lg px-3 py-1.5">
-                                <strong>Rubrik:</strong> {{ $q->answer_key_json['rubric'] ?? '-' }}
-                            </p>
+                            <div class="space-y-1">
+                                @if (! empty($q->answer_key_json['exact_answer']))
+                                    <p class="text-xs text-blue-800 bg-blue-50 border border-blue-100 rounded-lg px-3 py-1.5">
+                                        <strong>Kunci Jawaban (Auto-Koreksi):</strong> {{ $q->answer_key_json['exact_answer'] }} <span class="text-blue-600">(tidak peka huruf besar/kecil)</span>
+                                    </p>
+                                @endif
+                                @if (! empty($q->answer_key_json['rubric']))
+                                    <p class="text-xs text-emerald-700 bg-emerald-50 rounded-lg px-3 py-1.5">
+                                        <strong>Rubrik:</strong> {{ $q->answer_key_json['rubric'] }}
+                                    </p>
+                                @endif
+                            </div>
                         @endif
                     </div>
                     <div class="flex items-center gap-1.5 shrink-0">
@@ -686,7 +712,22 @@
                             </div>
                         </div>
                     @else
-                        <textarea rows="4" placeholder="Area jawaban uraian murid..." class="w-full rounded-xl border border-slate-200 p-3 text-sm"></textarea>
+                        <div class="space-y-3" x-data="{ previewEssayText: '', expectedEssayKey: @js(trim($essayExactAnswer)) }">
+                            <textarea rows="4" x-model="previewEssayText" placeholder="Area jawaban uraian murid (coba ketik untuk menguji auto-koreksi)..."
+                                      class="w-full rounded-xl border border-slate-200 p-3 text-sm"></textarea>
+                            @if (trim($essayExactAnswer) !== '')
+                                <div class="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2">
+                                    <span>Kunci Auto-Koreksi: <strong class="text-[#0F295C]">{{ $essayExactAnswer }}</strong> (case-insensitive)</span>
+                                    <template x-if="previewEssayText.trim() !== ''">
+                                        <span :class="previewEssayText.trim().replace(/\s+/g, ' ').toLowerCase() === expectedEssayKey.trim().replace(/\s+/g, ' ').toLowerCase()
+                                                ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'"
+                                              class="inline-flex rounded-full px-2.5 py-0.5 font-bold"
+                                              x-text="previewEssayText.trim().replace(/\s+/g, ' ').toLowerCase() === expectedEssayKey.trim().replace(/\s+/g, ' ').toLowerCase() ? 'Simulasi: Benar (Otomatis)' : 'Simulasi: Salah'">
+                                        </span>
+                                    </template>
+                                </div>
+                            @endif
+                        </div>
                     @endif
                 </div>
             </div>

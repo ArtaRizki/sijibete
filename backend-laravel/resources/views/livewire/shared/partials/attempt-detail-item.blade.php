@@ -80,6 +80,13 @@
     </div>
 
     @if ($q->question_type === 'essay')
+        @if (! empty($q->answer_key_json['exact_answer']))
+            <div class="rounded-lg bg-blue-50/80 border border-blue-200/80 px-3.5 py-2 text-xs">
+                <span class="font-bold text-[#0F295C]">Kunci Jawaban Otomatis (Case-Insensitive):</span>
+                <span class="text-slate-800 font-semibold">{{ $q->answer_key_json['exact_answer'] }}</span>
+            </div>
+        @endif
+
         @if (! empty($q->answer_key_json['rubric']))
             <div class="rounded-lg bg-emerald-50/70 border border-emerald-200/80 px-3.5 py-2 text-xs">
                 <span class="font-bold text-emerald-800">Pedoman / Kunci Essay:</span>
@@ -91,6 +98,8 @@
             <div class="text-xs text-slate-500">
                 @if ($ans && $ans->graded_by)
                     Dikoreksi oleh <span class="font-semibold text-slate-700">{{ $ans->grader?->name ?? 'Guru' }}</span>
+                @elseif ($ans && $ans->is_correct !== null)
+                    Dinilai otomatis (Kunci Jawaban) &bull; dapat diubah manual
                 @else
                     Belum dikoreksi (maks. {{ $maxPtsFmt }} poin)
                 @endif
