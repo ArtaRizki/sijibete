@@ -48,7 +48,28 @@
                     </div>
                 </div>
 
-                <div class="flex flex-wrap items-center justify-end gap-3 pt-2">
+                <div class="flex flex-wrap items-center justify-end gap-2.5 pt-2">
+                    @if ($answer->is_correct === true)
+                        <button type="button" wire:click="setCorrectness({{ $answer->id }}, false)"
+                                class="rounded-xl bg-red-600 hover:bg-red-700 text-white px-3.5 py-2 text-xs font-semibold cursor-pointer">
+                            Ubah jadi Salah (0)
+                        </button>
+                    @elseif ($answer->is_correct === false)
+                        <button type="button" wire:click="setCorrectness({{ $answer->id }}, true)"
+                                class="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 text-xs font-semibold cursor-pointer">
+                            Ubah jadi Benar (+{{ number_format((float) $answer->question?->points, 1) }})
+                        </button>
+                    @else
+                        <button type="button" wire:click="setCorrectness({{ $answer->id }}, true)"
+                                class="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 text-xs font-semibold cursor-pointer">
+                            Tandai Benar (+{{ number_format((float) $answer->question?->points, 1) }})
+                        </button>
+                        <button type="button" wire:click="setCorrectness({{ $answer->id }}, false)"
+                                class="rounded-xl bg-red-600 hover:bg-red-700 text-white px-3.5 py-2 text-xs font-semibold cursor-pointer">
+                            Tandai Salah (0)
+                        </button>
+                    @endif
+
                     <div class="flex items-center gap-2">
                         <label class="text-xs font-bold text-slate-700">Skor (0 s/d {{ number_format((float) $answer->question?->points, 1) }}):</label>
                         <input type="number" step="0.5" min="0" max="{{ $answer->question?->points }}"

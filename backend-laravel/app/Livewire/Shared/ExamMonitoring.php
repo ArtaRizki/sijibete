@@ -238,13 +238,15 @@ class ExamMonitoring extends Component
     public function openDetailModal(int $attemptId): void
     {
         $attempt = $this->findScopedAttempt($attemptId);
-        $attempt->load(['answers.question', 'answers.grader']);
+        $detailItems = app(GradingService::class)->buildAttemptDetailItems($attempt);
 
         $this->essayScores = [];
-        foreach ($attempt->answers as $ans) {
-            if ($ans->question?->question_type === 'essay') {
-                $this->essayScores[$ans->id] = $ans->graded_by !== null
-                    ? rtrim(rtrim((string) $ans->score_awarded, '0'), '.')
+        foreach ($detailItems as $item) {
+            $q = $item['question'];
+            $ans = $item['answer'];
+            if ($q->question_type === 'essay') {
+                $this->essayScores[$q->id] = ($ans && $ans->graded_by !== null)
+                    ? GradingService::formatScore((float) $ans->score_awarded)
                     : '';
             }
         }
@@ -259,52 +261,72 @@ class ExamMonitoring extends Component
         $this->resetErrorBag();
     }
 
-    public function saveEssayScore(int $answerId, GradingService $gradingService): void
+    public function setEssayCorrectness(int $questionId, bool $markCorrect, GradingService $gradingService): void
     {
         if (! $this->detailModalAttemptId) {
             return;
         }
 
         $attempt = $this->findScopedAttempt($this->detailModalAttemptId);
-        $answer = StudentAnswer::query()
-            ->with(['examAttempt', 'question'])
-            ->where('exam_attempt_id', $attempt->id)
-            ->whereHas('question', fn ($q) => $q->where('question_type', 'essay'))
-            ->findOrFail($answerId);
+        $question = $this->resolveEssayQuestionInAttempt($attempt, $questionId);
 
-        $maxPoints = (float) ($answer->question?->points ?? 100);
-        $rawVal = $this->essayScores[$answerId] ?? null;
+        $updatedAttempt = $gradingService->toggleEssayCorrectness($attempt, $question, $markCorrect, (int) auth()->id());
+        $summary = $gradingService->getAttemptScoreSummary($updatedAttempt);
+        $this->essayScores[$question->id] = $markCorrect ? GradingService::formatScore((float) $question->points) : '0';
+
+        $label = $markCorrect ? 'Benar' : 'Salah';
+        session()->flash(
+            'success',
+            "Jawaban uraian diubah menjadi {$label}. Skor: {$summary['earned_display']} / {$summary['max_display']} × 100 = " . number_format($summary['final_score'], 2) . '.'
+        );
+    }
+
+    public function saveEssayScore(int $questionId, GradingService $gradingService): void
+    {
+        if (! $this->detailModalAttemptId) {
+            return;
+        }
+
+        $attempt = $this->findScopedAttempt($this->detailModalAttemptId);
+        $question = $this->resolveEssayQuestionInAttempt($attempt, $questionId);
+
+        $maxPoints = (float) $question->points;
+        $rawVal = $this->essayScores[$questionId] ?? null;
 
         if ($rawVal === null || $rawVal === '' || ! is_numeric($rawVal)) {
-            $this->addError("essayScores.{$answerId}", 'Skor wajib berupa angka.');
+            $this->addError("essayScores.{$questionId}", 'Skor wajib berupa angka.');
 
             return;
         }
 
         $numericScore = (float) $rawVal;
         if ($numericScore < 0 || $numericScore > $maxPoints) {
-            $this->addError("essayScores.{$answerId}", "Skor harus antara 0 hingga {$maxPoints}.");
+            $this->addError("essayScores.{$questionId}", "Skor harus antara 0 hingga {$maxPoints}.");
 
             return;
         }
 
-        $answer->update([
-            'score_awarded' => round($numericScore, 2),
-            'is_correct' => $numericScore >= ($maxPoints * 0.5),
-            'graded_by' => auth()->id(),
-        ]);
-
-        $updatedAttempt = $gradingService->recalculateAttempt($answer->examAttempt);
+        $updatedAttempt = $gradingService->gradeEssayAnswer($attempt, $question, $numericScore, (int) auth()->id());
+        $summary = $gradingService->getAttemptScoreSummary($updatedAttempt);
+        $this->essayScores[$question->id] = GradingService::formatScore($numericScore);
 
         session()->flash(
             'success',
-            sprintf(
-                'Skor uraian tersimpan (%s / %s). Nilai total diperbarui menjadi %s.',
-                number_format($numericScore, 1),
-                number_format($maxPoints, 1),
-                number_format((float) $updatedAttempt->total_score, 2)
-            )
+            "Skor uraian tersimpan. Skor: {$summary['earned_display']} / {$summary['max_display']} × 100 = " . number_format($summary['final_score'], 2) . '.'
         );
+    }
+
+    protected function resolveEssayQuestionInAttempt(ExamAttempt $attempt, int $questionId): Question
+    {
+        $orderIds = array_values(array_filter((array) $attempt->question_order_json));
+        if (! empty($orderIds) && ! in_array($questionId, $orderIds, true)) {
+            abort(404);
+        }
+
+        return Question::query()
+            ->where('question_bank_id', $attempt->examSchedule?->question_bank_id)
+            ->where('question_type', 'essay')
+            ->findOrFail($questionId);
     }
 
     public function render()
@@ -358,26 +380,16 @@ class ExamMonitoring extends Component
 
         $detailModalAttempt = null;
         $detailItems = collect();
+        $detailScoreSummary = null;
         if ($this->detailModalAttemptId) {
             $detailModalAttempt = ExamAttempt::query()
                 ->with(['student', 'examSchedule.subject', 'examSchedule.schoolClass', 'answers.question', 'answers.grader'])
                 ->find($this->detailModalAttemptId);
 
             if ($detailModalAttempt) {
-                $orderIds = array_values(array_filter((array) $detailModalAttempt->question_order_json));
-                $questionsMap = Question::query()->whereIn('id', $orderIds)->get()->keyBy('id');
-                $answersMap = $detailModalAttempt->answers->keyBy('question_id');
-
-                foreach ($orderIds as $index => $qId) {
-                    $q = $questionsMap->get($qId);
-                    if ($q) {
-                        $detailItems->push([
-                            'number' => $index + 1,
-                            'question' => $q,
-                            'answer' => $answersMap->get($qId),
-                        ]);
-                    }
-                }
+                $gradingService = app(GradingService::class);
+                $detailItems = $gradingService->buildAttemptDetailItems($detailModalAttempt);
+                $detailScoreSummary = $gradingService->getAttemptScoreSummary($detailModalAttempt);
             }
         }
 
@@ -393,6 +405,7 @@ class ExamMonitoring extends Component
             'cheatModalAttempt' => $cheatModalAttempt,
             'detailModalAttempt' => $detailModalAttempt,
             'detailItems' => $detailItems,
+            'detailScoreSummary' => $detailScoreSummary,
         ])->layoutData([
             'title' => 'Monitoring Ujian',
             'breadcrumb' => 'Monitoring Ujian',

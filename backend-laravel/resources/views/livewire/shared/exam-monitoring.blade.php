@@ -285,7 +285,7 @@
     @endif
 
     {{-- Modal Detail Jawaban Peserta & Koreksi Uraian --}}
-    @if ($detailModalAttempt)
+    @if ($detailModalAttempt && $detailScoreSummary)
         <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 overflow-y-auto">
             <div class="w-full max-w-4xl max-h-[85vh] flex flex-col rounded-2xl bg-white shadow-xl my-auto">
                 <div class="flex items-center justify-between border-b border-slate-100 px-6 py-4">
@@ -294,15 +294,11 @@
                             Detail Jawaban: {{ $detailModalAttempt->student?->name }}
                             <span class="font-normal text-slate-500">(No. Absen: {{ $detailModalAttempt->student?->nisn }})</span>
                         </h3>
-                        @php
-                            $earnedDetailScore = $detailItems->sum(fn ($item) => (float) ($item['answer']?->score_awarded ?? 0));
-                            $maxDetailScore = $detailItems->sum(fn ($item) => (float) ($item['question']?->points ?? 0));
-                        @endphp
                         <p class="text-xs text-slate-500 mt-0.5">
                             {{ $detailModalAttempt->examSchedule?->subject?->name }} &bull;
                             {{ $detailModalAttempt->examSchedule?->schoolClass?->full_name }} &bull;
-                            Skor: <span class="font-semibold text-slate-700">{{ rtrim(rtrim(number_format($earnedDetailScore, 2), '0'), '.') ?: '0' }} / {{ rtrim(rtrim(number_format($maxDetailScore, 2), '0'), '.') ?: '0' }}</span> &bull;
-                            Nilai Total: <span class="font-bold text-[#0F295C]">{{ number_format((float) $detailModalAttempt->total_score, 2) }}</span>
+                            Skor: <span class="font-semibold text-slate-700">{{ $detailScoreSummary['earned_display'] }} / {{ $detailScoreSummary['max_display'] }}</span> &bull;
+                            Nilai: <span class="font-bold text-[#0F295C]">{{ $detailScoreSummary['formula_display'] }} = {{ number_format($detailScoreSummary['final_score'], 2) }}</span>
                         </p>
                     </div>
                     <button type="button" wire:click="closeDetailModal" class="text-slate-400 hover:text-slate-600 cursor-pointer">&times;</button>
@@ -310,83 +306,7 @@
 
                 <div class="flex-1 min-h-0 overflow-y-auto p-6 space-y-4">
                     @forelse ($detailItems as $item)
-                        @php
-                            $q = $item['question'];
-                            $ans = $item['answer'];
-                            $isAnswered = $ans && $ans->isEffectivelyAnswered();
-                            $qTypeLabel = match($q->question_type) {
-                                'pg' => 'Pilihan Ganda',
-                                'pg_kompleks' => 'PG Kompleks',
-                                'benar_salah' => 'Benar / Salah',
-                                'menjodohkan' => 'Menjodohkan',
-                                'essay' => 'Uraian / Essay',
-                                default => strtoupper($q->question_type),
-                            };
-                        @endphp
-                        <div class="rounded-xl border border-slate-200 p-4 space-y-3">
-                            <div class="flex flex-wrap items-center justify-between gap-2">
-                                <div class="flex items-center gap-2">
-                                    <span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-[#0F295C] text-white text-xs font-bold">{{ $item['number'] }}</span>
-                                    <span class="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">{{ $qTypeLabel }}</span>
-                                    <span class="text-xs text-slate-500">Bobot: {{ number_format((float) $q->points, 1) }}</span>
-                                </div>
-                                <div class="flex items-center gap-2">
-                                    @if (! $isAnswered)
-                                        <span class="rounded-full bg-slate-100 text-slate-600 px-2.5 py-0.5 text-xs font-semibold">Tidak Dijawab</span>
-                                    @elseif ($ans->is_correct === true)
-                                        <span class="rounded-full bg-emerald-100 text-emerald-700 px-2.5 py-0.5 text-xs font-semibold">Benar ({{ number_format((float) $ans->score_awarded, 1) }})</span>
-                                    @elseif ($ans->is_correct === false)
-                                        <span class="rounded-full bg-red-100 text-red-700 px-2.5 py-0.5 text-xs font-semibold">Salah ({{ number_format((float) $ans->score_awarded, 1) }})</span>
-                                    @else
-                                        <span class="rounded-full bg-amber-100 text-amber-800 px-2.5 py-0.5 text-xs font-semibold">Belum Dikoreksi</span>
-                                    @endif
-                                </div>
-                            </div>
-
-                            <div class="prose prose-sm max-w-none text-slate-800">
-                                {!! $q->content_html !!}
-                            </div>
-
-                            <div class="rounded-lg bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-xs">
-                                <span class="font-semibold text-slate-600">Jawaban Peserta:</span>
-                                @if (! $isAnswered)
-                                    <span class="italic text-slate-400">Kosong</span>
-                                @elseif ($q->question_type === 'essay')
-                                    <p class="mt-1 whitespace-pre-line text-slate-800">{{ $ans->answer_json['text'] ?? '-' }}</p>
-                                @elseif (isset($ans->answer_json['selected']))
-                                    <span class="font-mono font-semibold text-slate-800">
-                                        {{ is_array($ans->answer_json['selected']) ? implode(', ', $ans->answer_json['selected']) : $ans->answer_json['selected'] }}
-                                    </span>
-                                @else
-                                    <span class="font-mono text-slate-800">{{ json_encode($ans->answer_json, JSON_UNESCAPED_UNICODE) }}</span>
-                                @endif
-                            </div>
-
-                            @if ($q->question_type === 'essay' && $ans)
-                                <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
-                                    <div class="text-xs text-slate-500">
-                                        @if ($ans->graded_by)
-                                            Dikoreksi oleh <span class="font-semibold text-slate-700">{{ $ans->grader?->name ?? 'Guru' }}</span>
-                                        @else
-                                            Koreksi manual guru (0 s/d {{ number_format((float) $q->points, 1) }})
-                                        @endif
-                                    </div>
-                                    <div class="flex items-center gap-2">
-                                        <input type="number" step="0.5" min="0" max="{{ $q->points }}"
-                                               wire:model="essayScores.{{ $ans->id }}"
-                                               placeholder="0 - {{ $q->points }}"
-                                               class="w-28 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-800">
-                                        <button type="button" wire:click="saveEssayScore({{ $ans->id }})"
-                                                class="rounded-lg bg-[#1976D2] hover:bg-[#0D47A1] text-white px-3 py-1.5 text-xs font-semibold cursor-pointer">
-                                            Simpan Nilai
-                                        </button>
-                                    </div>
-                                    @error("essayScores.{$ans->id}")
-                                        <p class="w-full text-xs text-red-600">{{ $message }}</p>
-                                    @enderror
-                                </div>
-                            @endif
-                        </div>
+                        @include('livewire.shared.partials.attempt-detail-item', ['item' => $item])
                     @empty
                         <p class="text-sm text-slate-400 text-center py-6">Data soal tidak ditemukan.</p>
                     @endforelse

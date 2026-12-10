@@ -5,9 +5,127 @@ namespace App\Services;
 use App\Models\ExamAttempt;
 use App\Models\Question;
 use App\Models\StudentAnswer;
+use Illuminate\Support\Collection;
 
 class GradingService
 {
+    public static function formatScore(float $value): string
+    {
+        $formatted = number_format(round($value, 2), 2, '.', '');
+        $trimmed = rtrim(rtrim($formatted, '0'), '.');
+
+        return $trimmed === '' ? '0' : $trimmed;
+    }
+
+    public function resolveMaxScore(ExamAttempt $attempt, ?Collection $questionsMap = null): float
+    {
+        $attempt->loadMissing('answers.question');
+        $questionIds = array_values(array_filter((array) $attempt->question_order_json));
+
+        if (! empty($questionIds)) {
+            if ($questionsMap) {
+                return (float) collect($questionIds)->sum(fn ($id) => (float) ($questionsMap->get($id)?->points ?? 0));
+            }
+
+            return (float) Question::query()->whereIn('id', $questionIds)->sum('points');
+        }
+
+        return (float) $attempt->answers->sum(fn ($a) => (float) ($a->question?->points ?? 0));
+    }
+
+    /**
+     * Hitung ringkasan skor attempt:
+     * - earned_score: total poin yang didapat murid
+     * - max_score: total skor sempurna seluruh soal pada attempt
+     * - final_score: (earned_score / max_score) * 100
+     *
+     * @return array{earned_score: float, max_score: float, final_score: float, earned_display: string, max_display: string, formula_display: string}
+     */
+    public function getAttemptScoreSummary(ExamAttempt $attempt, ?Collection $questionsMap = null): array
+    {
+        $attempt->loadMissing('answers.question');
+        $questionIds = array_values(array_filter((array) $attempt->question_order_json));
+
+        $earnedScore = ! empty($questionIds)
+            ? (float) $attempt->answers->whereIn('question_id', $questionIds)->sum(fn ($a) => (float) $a->score_awarded)
+            : (float) $attempt->answers->sum(fn ($a) => (float) $a->score_awarded);
+
+        $maxScore = $this->resolveMaxScore($attempt, $questionsMap);
+        $finalScore = $maxScore > 0
+            ? round(($earnedScore / $maxScore) * 100, 2)
+            : 0.0;
+
+        $earnedDisplay = self::formatScore($earnedScore);
+        $maxDisplay = self::formatScore($maxScore);
+
+        return [
+            'earned_score' => round($earnedScore, 2),
+            'max_score' => round($maxScore, 2),
+            'final_score' => $finalScore,
+            'earned_display' => $earnedDisplay,
+            'max_display' => $maxDisplay,
+            'formula_display' => "{$earnedDisplay} / {$maxDisplay} × 100",
+        ];
+    }
+
+    public function gradeEssayAnswer(
+        ExamAttempt $attempt,
+        Question $question,
+        float $score,
+        int $graderId,
+        ?bool $isCorrect = null
+    ): ExamAttempt {
+        $maxPoints = (float) $question->points;
+        $boundedScore = max(0.0, min($score, $maxPoints));
+
+        StudentAnswer::query()->updateOrCreate(
+            [
+                'exam_attempt_id' => $attempt->id,
+                'question_id' => $question->id,
+            ],
+            [
+                'score_awarded' => round($boundedScore, 2),
+                'is_correct' => $isCorrect ?? ($boundedScore >= ($maxPoints * 0.5)),
+                'graded_by' => $graderId,
+            ]
+        );
+
+        return $this->recalculateAttempt($attempt);
+    }
+
+    public function toggleEssayCorrectness(ExamAttempt $attempt, Question $question, bool $markCorrect, int $graderId): ExamAttempt
+    {
+        $score = $markCorrect ? (float) $question->points : 0.0;
+
+        return $this->gradeEssayAnswer($attempt, $question, $score, $graderId, $markCorrect);
+    }
+
+    public function buildAttemptDetailItems(ExamAttempt $attempt): Collection
+    {
+        $attempt->loadMissing(['answers.question', 'answers.grader']);
+
+        $orderIds = array_values(array_filter((array) $attempt->question_order_json));
+        if (empty($orderIds)) {
+            $orderIds = $attempt->answers->pluck('question_id')->filter()->values()->all();
+        }
+
+        $questionsMap = Question::query()->whereIn('id', $orderIds)->get()->keyBy('id');
+        $answersMap = $attempt->answers->keyBy('question_id');
+        $items = collect();
+
+        foreach ($orderIds as $index => $qId) {
+            $question = $questionsMap->get($qId);
+            if ($question) {
+                $items->push([
+                    'number' => $index + 1,
+                    'question' => $question,
+                    'answer' => $answersMap->get($qId),
+                ]);
+            }
+        }
+
+        return $items;
+    }
     /**
      * Hitung skor otomatis untuk satu jawaban murid berdasarkan tipe soal & scoring_mode.
      */
@@ -104,12 +222,7 @@ class GradingService
             $earnedScore += (float) $graded->score_awarded;
         }
 
-        $questionIds = array_values(array_filter((array) $attempt->question_order_json));
-        if (! empty($questionIds)) {
-            $maxScore = (float) Question::query()->whereIn('id', $questionIds)->sum('points');
-        } else {
-            $maxScore = (float) $attempt->answers->sum(fn ($a) => (float) ($a->question?->points ?? 0));
-        }
+        $maxScore = $this->resolveMaxScore($attempt);
 
         $passingGrade = (float) ($attempt->examSchedule?->passing_grade ?? 75);
         $totalScore = $maxScore > 0

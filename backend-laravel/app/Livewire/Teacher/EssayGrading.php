@@ -51,13 +51,40 @@ class EssayGrading extends Component
             ->get();
     }
 
-    public function saveScore(int $answerId, GradingService $gradingService): void
+    protected function findScopedEssayAnswer(int $answerId): StudentAnswer
     {
-        $answer = StudentAnswer::query()
+        return StudentAnswer::query()
             ->with(['examAttempt', 'question'])
             ->whereHas('examAttempt', fn ($q) => $q->where('exam_schedule_id', $this->schedule->id))
             ->whereHas('question', fn ($q) => $q->where('question_type', 'essay'))
             ->findOrFail($answerId);
+    }
+
+    public function setCorrectness(int $answerId, bool $markCorrect, GradingService $gradingService): void
+    {
+        $answer = $this->findScopedEssayAnswer($answerId);
+        $updatedAttempt = $gradingService->toggleEssayCorrectness($answer->examAttempt, $answer->question, $markCorrect, (int) auth()->id());
+        $summary = $gradingService->getAttemptScoreSummary($updatedAttempt);
+        $this->scores[$answerId] = $markCorrect ? GradingService::formatScore((float) $answer->question->points) : '0';
+
+        $label = $markCorrect ? 'Benar' : 'Salah';
+        session()->flash(
+            'success',
+            sprintf(
+                'Jawaban essay %s diubah menjadi %s. Skor: %s / %s × 100 = %s (%s).',
+                $answer->examAttempt?->student?->name ?? '-',
+                $label,
+                $summary['earned_display'],
+                $summary['max_display'],
+                number_format($summary['final_score'], 2),
+                $updatedAttempt->is_passed ? 'Tuntas' : 'Belum Tuntas'
+            )
+        );
+    }
+
+    public function saveScore(int $answerId, GradingService $gradingService): void
+    {
+        $answer = $this->findScopedEssayAnswer($answerId);
 
         $maxPoints = (float) ($answer->question?->points ?? 100);
         $rawVal = $this->scores[$answerId] ?? null;
@@ -75,22 +102,20 @@ class EssayGrading extends Component
             return;
         }
 
-        $answer->update([
-            'score_awarded' => round($numericScore, 2),
-            'is_correct' => $numericScore >= ($maxPoints * 0.5),
-            'graded_by' => auth()->id(),
-        ]);
-
-        $updatedAttempt = $gradingService->recalculateAttempt($answer->examAttempt);
+        $updatedAttempt = $gradingService->gradeEssayAnswer($answer->examAttempt, $answer->question, $numericScore, (int) auth()->id());
+        $summary = $gradingService->getAttemptScoreSummary($updatedAttempt);
+        $this->scores[$answerId] = GradingService::formatScore($numericScore);
 
         session()->flash(
             'success',
             sprintf(
-                'Skor essay %s tersimpan (%s / %s). Nilai total ujian diperbarui menjadi %s (%s).',
+                'Skor essay %s tersimpan (%s / %s). Nilai total: %s / %s × 100 = %s (%s).',
                 $answer->examAttempt?->student?->name ?? '-',
-                number_format($numericScore, 1),
-                number_format($maxPoints, 1),
-                number_format((float) $updatedAttempt->total_score, 2),
+                GradingService::formatScore($numericScore),
+                GradingService::formatScore($maxPoints),
+                $summary['earned_display'],
+                $summary['max_display'],
+                number_format($summary['final_score'], 2),
                 $updatedAttempt->is_passed ? 'Tuntas' : 'Belum Tuntas'
             )
         );
