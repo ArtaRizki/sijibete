@@ -240,7 +240,7 @@ class MasterDataAccessTest extends TestCase
             ->call('importExcel')
             ->assertHasNoErrors()
             ->assertSet('importErrors', [
-                'Baris 4: Nomor Absen 12121212 sudah terdaftar di sekolah ini.',
+                'Baris 4: Nomor Absen 12121212 sudah terdaftar di kelas ini.',
             ]);
 
         // 3 valid students created in students & student_class_enrollments

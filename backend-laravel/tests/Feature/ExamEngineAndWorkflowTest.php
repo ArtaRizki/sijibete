@@ -333,4 +333,102 @@ class ExamEngineAndWorkflowTest extends TestCase
         $this->assertNotNull($attempt->submitted_at);
         $this->assertNotNull($attempt->is_passed);
     }
+
+    public function test_different_classes_can_share_same_nomor_absen_and_join_concurrent_exams_via_class_token(): void
+    {
+        $this->seed();
+
+        $school = \App\Models\School::query()->firstOrFail();
+        $year = \App\Models\AcademicYear::query()->where('school_id', $school->id)->where('is_active', true)->firstOrFail();
+        $teacher = User::query()->where('email', 'guru@cbt.local')->firstOrFail();
+        $subject = \App\Models\Subject::query()->where('school_id', $school->id)->firstOrFail();
+        $period = \App\Models\ExamPeriod::query()->where('school_id', $school->id)->firstOrFail();
+        $bank = \App\Models\QuestionBank::query()->where('school_id', $school->id)->firstOrFail();
+
+        $class4A = \App\Models\SchoolClass::query()->create(['school_id' => $school->id, 'academic_year_id' => $year->id, 'grade_level' => '4', 'name' => 'A']);
+        $class4B = \App\Models\SchoolClass::query()->create(['school_id' => $school->id, 'academic_year_id' => $year->id, 'grade_level' => '4', 'name' => 'B']);
+
+        $this->actingAs($teacher);
+
+        // Tambah Nomor Absen 1 di Kelas 4 A -> Budi 4A
+        Livewire::test(\App\Livewire\Teacher\HomeroomStudentsIndex::class)
+            ->set('selectedClassId', $class4A->id)
+            ->call('toggleForm')
+            ->set('nisn', '1')
+            ->set('name', 'Budi Kelas 4A')
+            ->set('gender', 'L')
+            ->call('save')
+            ->assertHasNoErrors();
+
+        // Duplikat Nomor Absen 1 di kelas yang SAMA (4 A) harus ditolak
+        Livewire::test(\App\Livewire\Teacher\HomeroomStudentsIndex::class)
+            ->set('selectedClassId', $class4A->id)
+            ->call('toggleForm')
+            ->set('nisn', '1')
+            ->set('name', 'Duplikat 4A')
+            ->set('gender', 'L')
+            ->call('save')
+            ->assertHasErrors(['nisn']);
+
+        // Tambah Nomor Absen 1 di Kelas 4 B -> Siti 4B (HARUS DIIZINKAN!)
+        Livewire::test(\App\Livewire\Teacher\HomeroomStudentsIndex::class)
+            ->set('selectedClassId', $class4B->id)
+            ->call('toggleForm')
+            ->set('nisn', '1')
+            ->set('name', 'Siti Kelas 4B')
+            ->set('gender', 'P')
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $sched4A = ExamSchedule::query()->create([
+            'exam_period_id' => $period->id,
+            'subject_id' => $subject->id,
+            'class_id' => $class4A->id,
+            'question_bank_id' => $bank->id,
+            'proctor_id' => $teacher->id,
+            'exam_date' => today(),
+            'start_time' => '00:00:00',
+            'end_time' => '23:59:00',
+            'duration_minutes' => 60,
+            'passing_grade' => 75,
+            'token' => 'KLS4AA',
+            'token_expires_at' => now()->addHours(4),
+            'status' => 'active',
+        ]);
+
+        $sched4B = ExamSchedule::query()->create([
+            'exam_period_id' => $period->id,
+            'subject_id' => $subject->id,
+            'class_id' => $class4B->id,
+            'question_bank_id' => $bank->id,
+            'proctor_id' => $teacher->id,
+            'exam_date' => today(),
+            'start_time' => '00:00:00',
+            'end_time' => '23:59:00',
+            'duration_minutes' => 60,
+            'passing_grade' => 75,
+            'token' => 'KLS4BB',
+            'token_expires_at' => now()->addHours(4),
+            'status' => 'active',
+        ]);
+
+        // Keduanya masuk bersamaan dengan Nomor Absen "1", dibedakan oleh Token kelasnya masing-masing!
+        $join4A = $this->postJson('/api/v1/exam/join', [
+            'nisn' => '1',
+            'token' => 'KLS4AA',
+            'device_fingerprint' => 'dev-budi-4a',
+        ])->assertOk()
+            ->assertJsonPath('student.name', 'Budi Kelas 4A')
+            ->assertJsonPath('schedule.id', $sched4A->id);
+
+        $join4B = $this->postJson('/api/v1/exam/join', [
+            'nisn' => '1',
+            'token' => 'KLS4BB',
+            'device_fingerprint' => 'dev-siti-4b',
+        ])->assertOk()
+            ->assertJsonPath('student.name', 'Siti Kelas 4B')
+            ->assertJsonPath('schedule.id', $sched4B->id);
+
+        $this->assertNotSame($join4A->json('student.id'), $join4B->json('student.id'));
+    }
 }

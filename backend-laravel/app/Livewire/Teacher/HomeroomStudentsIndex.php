@@ -187,32 +187,40 @@ class HomeroomStudentsIndex extends Component
             return;
         }
 
+        $cleanNisn = trim($this->nisn);
+
         $this->validate([
-            'nisn' => [
-                'required',
-                'string',
-                'max:30',
-                Rule::unique('students', 'nisn')
-                    ->where(fn ($q) => $q->where('school_id', $schoolId)->whereNull('deleted_at'))
-                    ->ignore($this->editingId),
-            ],
+            'nisn' => ['required', 'string', 'max:30'],
             'name' => ['required', 'string', 'max:255'],
             'gender' => ['required', Rule::in(['L', 'P'])],
         ], [
             'nisn.required' => 'Nomor Absen murid wajib diisi.',
-            'nisn.unique' => 'Nomor Absen sudah terdaftar di sekolah ini.',
             'name.required' => 'Nama murid wajib diisi.',
             'gender.required' => 'Jenis kelamin wajib dipilih.',
         ]);
 
-        DB::transaction(function () use ($currentClass): void {
+        // Unik per kelas (bukan per sekolah), agar setiap kelas dapat memakai Nomor Absen 1, 2, dst.
+        $duplicateInClass = Student::query()
+            ->where('school_id', $schoolId)
+            ->where('nisn', $cleanNisn)
+            ->whereHas('enrollments', fn ($q) => $q->where('class_id', $currentClass->id))
+            ->when($this->editingId, fn ($q) => $q->where('id', '!=', $this->editingId))
+            ->exists();
+
+        if ($duplicateInClass) {
+            $this->addError('nisn', "Nomor Absen {$cleanNisn} sudah terdaftar di kelas {$currentClass->full_name}.");
+
+            return;
+        }
+
+        DB::transaction(function () use ($currentClass, $cleanNisn): void {
             if ($this->editingId) {
                 $student = Student::query()
                     ->whereHas('enrollments', fn ($q) => $q->where('class_id', $currentClass->id))
                     ->findOrFail($this->editingId);
 
                 $student->update([
-                    'nisn' => trim($this->nisn),
+                    'nisn' => $cleanNisn,
                     'name' => trim($this->name),
                     'gender' => $this->gender,
                 ]);
@@ -221,7 +229,8 @@ class HomeroomStudentsIndex extends Component
                 $trashedStudent = Student::withoutGlobalScopes()
                     ->onlyTrashed()
                     ->where('school_id', auth()->user()->school_id)
-                    ->where('nisn', trim($this->nisn))
+                    ->where('nisn', $cleanNisn)
+                    ->whereHas('enrollments', fn ($q) => $q->withTrashed()->where('class_id', $currentClass->id))
                     ->first();
 
                 if ($trashedStudent) {
@@ -234,7 +243,7 @@ class HomeroomStudentsIndex extends Component
                     $student = $trashedStudent;
                 } else {
                     $student = Student::query()->create([
-                        'nisn' => trim($this->nisn),
+                        'nisn' => $cleanNisn,
                         'name' => trim($this->name),
                         'gender' => $this->gender,
                         'is_active' => true,

@@ -54,19 +54,45 @@ class ExamSessionService
 
             $schoolId = $schedule->examPeriod?->school_id;
 
-            $student = Student::withoutGlobalScopes()
+            $matchingStudents = Student::withoutGlobalScopes()
                 ->where('school_id', $schoolId)
                 ->where('nisn', $cleanNisn)
                 ->where('is_active', true)
-                ->first();
+                ->get();
 
-            if (! $student) {
+            if ($matchingStudents->isEmpty()) {
                 throw ValidationException::withMessages([
                     'nisn' => ['Nomor Absen tidak ditemukan pada sekolah penyelenggara ujian ini.'],
                 ]);
             }
 
-            // Cek override susulan/remedial/extra_time
+            // Pilih murid berdasarkan kelas pada jadwal token, atau yang memiliki override susulan/remedial pada jadwal ini
+            $enrolledStudentIds = StudentClassEnrollment::query()
+                ->where('class_id', $schedule->class_id)
+                ->whereIn('student_id', $matchingStudents->pluck('id'))
+                ->pluck('student_id')
+                ->all();
+
+            $student = $matchingStudents->first(fn (Student $s) => in_array($s->id, $enrolledStudentIds, true));
+
+            if (! $student) {
+                $overrideStudentIds = ExamScheduleOverride::query()
+                    ->where('exam_schedule_id', $schedule->id)
+                    ->whereIn('student_id', $matchingStudents->pluck('id'))
+                    ->whereIn('override_type', ['susulan', 'remedial'])
+                    ->pluck('student_id')
+                    ->all();
+
+                $student = $matchingStudents->first(fn (Student $s) => in_array($s->id, $overrideStudentIds, true));
+            }
+
+            if (! $student) {
+                throw ValidationException::withMessages([
+                    'nisn' => ['Anda tidak terdaftar pada kelas peserta untuk jadwal ujian ini.'],
+                ]);
+            }
+
+            // Cek override susulan/remedial/extra_time milik murid terpilih
             $overrides = ExamScheduleOverride::query()
                 ->where('exam_schedule_id', $schedule->id)
                 ->where('student_id', $student->id)
@@ -75,17 +101,6 @@ class ExamSessionService
 
             $specialOverride = $overrides->firstWhere(fn ($ov) => in_array($ov->override_type, ['susulan', 'remedial'], true));
             $extraMinutes = (int) $overrides->sum('extra_minutes');
-
-            $isEnrolled = StudentClassEnrollment::query()
-                ->where('student_id', $student->id)
-                ->where('class_id', $schedule->class_id)
-                ->exists();
-
-            if (! $isEnrolled && ! $specialOverride) {
-                throw ValidationException::withMessages([
-                    'nisn' => ['Anda tidak terdaftar pada kelas peserta untuk jadwal ujian ini.'],
-                ]);
-            }
 
             // Cek rentang waktu jadwal (atau rentang override susulan/remedial)
             $now = now();

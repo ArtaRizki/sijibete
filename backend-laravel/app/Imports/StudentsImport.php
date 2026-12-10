@@ -65,14 +65,13 @@ class StudentsImport implements ToCollection, WithHeadingRow
             }
 
             $exists = Student::withoutGlobalScopes()
-                ->withTrashed()
                 ->where('school_id', $this->schoolId)
                 ->where('nisn', $nisn)
-                ->whereNull('deleted_at')
+                ->whereHas('enrollments', fn ($q) => $q->where('class_id', $this->classId))
                 ->exists();
 
             if ($exists) {
-                $this->rowErrors[] = "Baris {$rowNumber}: Nomor Absen {$nisn} sudah terdaftar di sekolah ini.";
+                $this->rowErrors[] = "Baris {$rowNumber}: Nomor Absen {$nisn} sudah terdaftar di kelas ini.";
                 continue;
             }
 
@@ -81,6 +80,7 @@ class StudentsImport implements ToCollection, WithHeadingRow
                     ->onlyTrashed()
                     ->where('school_id', $this->schoolId)
                     ->where('nisn', $nisn)
+                    ->whereHas('enrollments', fn ($q) => $q->withTrashed()->where('class_id', $this->classId))
                     ->first();
 
                 if ($trashedStudent) {
