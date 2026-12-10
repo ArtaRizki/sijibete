@@ -111,6 +111,8 @@ class ExamPeriodDetail extends Component
             'class_id.required' => 'Kelas wajib dipilih.',
             'question_bank_id.required' => 'Bank soal wajib dipilih.',
             'proctor_id.required' => 'Guru pengawas wajib dipilih.',
+            'start_time.date_format' => 'Format jam mulai harus 24 jam (contoh: 07:30).',
+            'end_time.date_format' => 'Format jam selesai harus 24 jam (contoh: 17:00).',
             'end_time.after' => 'Jam selesai harus setelah jam mulai.',
             'duration_minutes.min' => 'Durasi ujian minimal 1 menit.',
         ]);

@@ -71,18 +71,19 @@
                 </div>
 
                 <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1">Tanggal Ujian *</label>
-                    <input type="date" wire:model="exam_date" data-testid="input-sched-date" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm">
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Tanggal Ujian (Tgl/Bln/Thn) *</label>
+                    <x-date-id-input wire-model="exam_date" data-testid="input-sched-date" placeholder="10/12/2026" />
                 </div>
 
                 <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1">Jam Mulai *</label>
-                    <input type="time" wire:model="start_time" data-testid="input-sched-start" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm">
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Jam Mulai (24 Jam) *</label>
+                    <x-time-24-input wire-model="start_time" data-testid="input-sched-start" placeholder="07:30" />
+                    @error('start_time') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
                 </div>
 
                 <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1">Jam Selesai *</label>
-                    <input type="time" wire:model="end_time" data-testid="input-sched-end" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm">
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Jam Selesai (24 Jam) *</label>
+                    <x-time-24-input wire-model="end_time" data-testid="input-sched-end" placeholder="17:00" />
                     @error('end_time') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
                 </div>
 
@@ -157,8 +158,8 @@
                                 <p class="text-xs text-slate-500">{{ $schedule->questionBank?->title }}</p>
                             </td>
                             <td class="px-5 py-3.5 text-xs">
-                                <p class="font-semibold text-slate-700">{{ $schedule->exam_date->format('d M Y') }}</p>
-                                <p class="text-slate-500">{{ substr($schedule->start_time, 0, 5) }} - {{ substr($schedule->end_time, 0, 5) }} ({{ $schedule->duration_minutes }} mnt)</p>
+                                <p class="font-semibold text-slate-700">{{ $schedule->exam_date->format('d/m/Y') }}</p>
+                                <p class="text-slate-500">{{ substr($schedule->start_time, 0, 5) }} - {{ substr($schedule->end_time, 0, 5) }} WIB ({{ $schedule->duration_minutes }} mnt)</p>
                             </td>
                             <td class="px-5 py-3.5 text-xs font-medium text-slate-700">{{ $schedule->proctor?->name }}</td>
                             <td class="px-5 py-3.5">

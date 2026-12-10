@@ -525,6 +525,144 @@ document.addEventListener('DOMContentLoaded', () => {
     window.renderCbtMath(document.body);
 });
 
+const ID_MONTH_NAMES = [
+    'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+    'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
+];
+
+window.cbtDateInput = ($wire, field) => ({
+    open: false,
+    display: '',
+    selectedIso: '',
+    viewYear: new Date().getFullYear(),
+    viewMonth: new Date().getMonth(),
+    monthNames: ID_MONTH_NAMES,
+
+    init() {
+        this.syncFromIso($wire.get(field) || '');
+        this.$watch(() => $wire[field], (val) => {
+            this.syncFromIso(val || '');
+        });
+    },
+
+    pad(n) {
+        return String(n).padStart(2, '0');
+    },
+
+    parseIso(iso) {
+        const m = String(iso || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (!m) return null;
+        const y = parseInt(m[1], 10);
+        const mo = parseInt(m[2], 10);
+        const d = parseInt(m[3], 10);
+        const check = new Date(y, mo - 1, d);
+        if (check.getFullYear() !== y || check.getMonth() !== mo - 1 || check.getDate() !== d) return null;
+        return { y, mo, d };
+    },
+
+    syncFromIso(iso) {
+        const parsed = this.parseIso(iso);
+        if (!parsed) {
+            this.selectedIso = '';
+            this.display = '';
+            return;
+        }
+        this.selectedIso = `${parsed.y}-${this.pad(parsed.mo)}-${this.pad(parsed.d)}`;
+        this.display = `${this.pad(parsed.d)}/${this.pad(parsed.mo)}/${parsed.y}`;
+        this.viewYear = parsed.y;
+        this.viewMonth = parsed.mo - 1;
+    },
+
+    parseDisplay(raw) {
+        let s = String(raw || '').trim().replace(/-/g, '/');
+        if (/^\d{8}$/.test(s)) {
+            s = `${s.slice(0, 2)}/${s.slice(2, 4)}/${s.slice(4, 8)}`;
+        }
+        const m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+        if (!m) return null;
+        const d = parseInt(m[1], 10);
+        const mo = parseInt(m[2], 10);
+        const y = parseInt(m[3], 10);
+        if (y < 1900 || y > 2100 || mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+        const check = new Date(y, mo - 1, d);
+        if (check.getFullYear() !== y || check.getMonth() !== mo - 1 || check.getDate() !== d) return null;
+        return `${y}-${this.pad(mo)}-${this.pad(d)}`;
+    },
+
+    onInput() {
+        const iso = this.parseDisplay(this.display);
+        if (iso) {
+            this.selectedIso = iso;
+            $wire.set(field, iso, false);
+        }
+    },
+
+    commitDisplay() {
+        const iso = this.parseDisplay(this.display);
+        if (iso) {
+            this.syncFromIso(iso);
+            $wire.set(field, iso, false);
+        } else if (this.selectedIso) {
+            this.syncFromIso(this.selectedIso);
+        }
+    },
+
+    selectDay(day) {
+        const iso = `${this.viewYear}-${this.pad(this.viewMonth + 1)}-${this.pad(day)}`;
+        this.syncFromIso(iso);
+        $wire.set(field, iso, false);
+        this.open = false;
+    },
+
+    selectToday() {
+        const now = new Date();
+        const iso = `${now.getFullYear()}-${this.pad(now.getMonth() + 1)}-${this.pad(now.getDate())}`;
+        this.syncFromIso(iso);
+        $wire.set(field, iso, false);
+        this.open = false;
+    },
+
+    prevMonth() {
+        if (this.viewMonth === 0) {
+            this.viewMonth = 11;
+            this.viewYear -= 1;
+        } else {
+            this.viewMonth -= 1;
+        }
+    },
+
+    nextMonth() {
+        if (this.viewMonth === 11) {
+            this.viewMonth = 0;
+            this.viewYear += 1;
+        } else {
+            this.viewMonth += 1;
+        }
+    },
+
+    get calendarCells() {
+        const firstDay = new Date(this.viewYear, this.viewMonth, 1).getDay(); // 0=Sun..6=Sat
+        const offset = (firstDay + 6) % 7; // Senin=0 .. Minggu=6
+        const daysInMonth = new Date(this.viewYear, this.viewMonth + 1, 0).getDate();
+        const cells = [];
+        for (let i = 0; i < offset; i++) cells.push(null);
+        for (let d = 1; d <= daysInMonth; d++) cells.push(d);
+        return cells;
+    },
+
+    isSelected(day) {
+        if (!day || !this.selectedIso) return false;
+        const iso = `${this.viewYear}-${this.pad(this.viewMonth + 1)}-${this.pad(day)}`;
+        return iso === this.selectedIso;
+    },
+
+    isToday(day) {
+        if (!day) return false;
+        const now = new Date();
+        return now.getFullYear() === this.viewYear && now.getMonth() === this.viewMonth && now.getDate() === day;
+    },
+});
+
 document.addEventListener('livewire:navigated', () => {
     setTimeout(() => window.renderCbtMath(document.body), 50);
 });

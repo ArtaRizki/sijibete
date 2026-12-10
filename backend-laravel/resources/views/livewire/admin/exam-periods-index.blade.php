@@ -49,14 +49,14 @@
                 </div>
 
                 <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">Tanggal Mulai *</label>
-                    <input type="date" wire:model="start_date" data-testid="input-period-start" class="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm">
+                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">Tanggal Mulai (Tgl/Bln/Thn) *</label>
+                    <x-date-id-input wire-model="start_date" data-testid="input-period-start" placeholder="10/12/2026" class="py-2.5" />
                     @error('start_date') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
                 </div>
 
                 <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">Tanggal Selesai *</label>
-                    <input type="date" wire:model="end_date" data-testid="input-period-end" class="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm">
+                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">Tanggal Selesai (Tgl/Bln/Thn) *</label>
+                    <x-date-id-input wire-model="end_date" data-testid="input-period-end" placeholder="17/12/2026" class="py-2.5" />
                     @error('end_date') <p class="text-xs text-red-600 mt-1" data-testid="error-period-end">{{ $message }}</p> @enderror
                 </div>
 
@@ -105,7 +105,7 @@
                             </td>
                             <td class="px-5 py-3.5 uppercase text-xs font-bold text-[#0F295C]">{{ $period->exam_type }}</td>
                             <td class="px-5 py-3.5 text-xs text-slate-600">
-                                {{ $period->start_date->format('d M Y') }} &ndash; {{ $period->end_date->format('d M Y') }}
+                                {{ $period->start_date->format('d/m/Y') }} &ndash; {{ $period->end_date->format('d/m/Y') }}
                             </td>
                             <td class="px-5 py-3.5 text-center">
                                 <span class="inline-flex rounded-full bg-blue-50 text-[#1976D2] px-2.5 py-0.5 text-xs font-bold">{{ $period->exam_schedules_count }}</span>
